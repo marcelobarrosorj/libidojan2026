@@ -1,9 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
-
-const SUPABASE_URL = 'https://hkuwlazwtxwfffnpgfdd.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_jnteoNon4vEhWscOanGZDw_i6NGG6fI';
-const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
-
+import { supabase } from './supabase';
 export type IntencaoRadarId = 'Todos' | 'Drinks' | 'Festa' | 'Agora' | 'Viagem' | 'Discreto' | string;
 
 export const INTENCOES_RADAR: { id: IntencaoRadarId; label: string }[] = [

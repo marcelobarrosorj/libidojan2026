@@ -1,9 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
-
-const SUPABASE_URL = 'https://hkuwlazwtxwfffnpgfdd.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_jnteoNon4vEhWscOanGZDw_i6NGG6fI';
-const sbClient = createClient(SUPABASE_URL, SUPABASE_KEY);
-
+import { supabase } from './supabase';
 export async function checarStatusFreemium(userObj: any) {
   if (!userObj) return { éNovoUsuario: false, acessoRestrito: false, vipAtivo: false };
 
@@ -30,7 +25,7 @@ export async function checarStatusFreemium(userObj: any) {
 export async function concederVipTemporarioPorVerificacao(userId: string) {
   try {
     const expiraEm = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(); // 7 dias de VIP grátis por verificação
-    await sbClient.from('users').update({ is_verified: true, vip_expires_at: expiraEm }).eq('user_id', userId);
+    await supabase.from('users').update({ is_verified: true, vip_expires_at: expiraEm }).eq('user_id', userId);
     return true;
   } catch {
     return false;

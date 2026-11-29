@@ -1,12 +1,7 @@
+import { supabase } from '../services/supabase';
 import React, { useState, useEffect } from 'react';
 import { Search, Filter, Users, Sparkles, MapPin, ShieldCheck, Camera, RotateCcw, ChevronDown, X } from 'lucide-react';
-import { createClient } from '@supabase/supabase-js';
 import { sanitizarPerfil } from '../utils/profileParser';
-
-const SUPABASE_URL = 'https://hkuwlazwtxwfffnpgfdd.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_jnteoNon4vEhWscOanGZDw_i6NGG6fI';
-const sbClient = createClient(SUPABASE_URL, SUPABASE_KEY);
-
 export function SearchScreen(props: any) {
   const [loading, setLoading] = useState(false);
   const [todosPerfis, setTodosPerfis] = useState<any[]>([]);
@@ -21,7 +16,7 @@ export function SearchScreen(props: any) {
   useEffect(() => {
     let ativo = true;
     setLoading(true);
-    sbClient.from('users').select('*').limit(5000)
+    supabase.from('users').select('*').limit(5000)
       .then(({ data }) => {
         if (ativo && data) {
           const limpos = data.map(sanitizarPerfil);
