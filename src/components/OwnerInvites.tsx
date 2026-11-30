@@ -30,7 +30,9 @@ export function OwnerInvites() {
     try {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ234569';
       let suf = '';
-      for (let i = 0; i < 6; i++) suf += chars[Math.floor(Math.random() * chars.length)];
+      const buf = new Uint32Array(6);
+      crypto.getRandomValues(buf);
+      for (let i = 0; i < 6; i++) suf += chars[buf[i] % chars.length];
       const code = 'LIB-PREM-' + suf;
       const horas = duracao === '24h' ? 24 : duracao === '7d' ? 168 : null;
       const { error } = await (supabase as any)

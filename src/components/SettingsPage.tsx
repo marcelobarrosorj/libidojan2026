@@ -1,6 +1,5 @@
 import { Search, Shield, LogOut, Moon, ChevronRight, Sun } from 'lucide-react';
 import { useState } from 'react';
-import { OwnerInvites } from './OwnerInvites'; // OWNER-INVITES
 interface SettingsPageProps {
   onLogout?: () => void;
   currentUser?: any;
@@ -27,7 +26,6 @@ export function SettingsPage({ onLogout, currentUser, isPremium }: SettingsPageP
       </div>
       <div className="space-y-2">
         <p className="text-[9px] font-black text-[var(--libido-muted)] opacity-50 uppercase tracking-widest px-1 mt-2">Privacidade</p>
-        <OwnerInvites />
         <div className="flex items-center justify-between bg-[var(--libido-surface-2)]/60 border border-[var(--libido-border)] p-4 rounded-2xl">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 bg-blue-500/10 rounded-xl flex items-center justify-center"><Search size={14} className="text-blue-400" /></div>

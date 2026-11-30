@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { OwnerInvites } from './OwnerInvites';
 import { Shield, Trash2, Ban, Eye, RotateCcw } from 'lucide-react';
 import { User, Report, AdminLog } from '../types';
 import { ProtectedImage } from './ProtectedImage';
@@ -14,7 +15,7 @@ export function AdminPanel({ userId, currentUser }: AdminPanelProps) {
   const [users, setUsers] = useState<User[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
   const [adminLogs, setAdminLogs] = useState<AdminLog[]>([]);
-  const [activeTab, setActiveTab] = useState<'users' | 'reports' | 'logs'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'reports' | 'logs' | 'invites'>('users');
 
   useEffect(() => {
     fetchData();
@@ -106,9 +107,15 @@ export function AdminPanel({ userId, currentUser }: AdminPanelProps) {
         <button onClick={() => setActiveTab('users')} className={`pb-2 border-b-2 font-bold text-sm ${activeTab === 'users' ? 'border-[var(--libido-accent)] text-[var(--libido-text)]' : 'border-transparent text-[var(--libido-muted)]'}`}>Usuários</button>
         <button onClick={() => setActiveTab('reports')} className={`pb-2 border-b-2 font-bold text-sm ${activeTab === 'reports' ? 'border-[var(--libido-accent)] text-[var(--libido-text)]' : 'border-transparent text-[var(--libido-muted)]'}`}>Reports ({reports.length})</button>
         <button onClick={() => setActiveTab('logs')} className={`pb-2 border-b-2 font-bold text-sm ${activeTab === 'logs' ? 'border-[var(--libido-accent)] text-[var(--libido-text)]' : 'border-transparent text-[var(--libido-muted)]'}`}>Auditoria</button>
+<button onClick={() => setActiveTab('invites')} className={`pb-2 border-b-2 font-bold text-sm ${activeTab === 'invites' ? 'border-[var(--libido-accent)] text-[var(--libido-text)]' : 'border-transparent text-[var(--libido-muted)]'}`}>Convites</button>
       </div>
 
-      {activeTab === 'users' && (
+      {activeTab === 'invites' && (
+  <div className="space-y-3">
+    <OwnerInvites />
+  </div>
+)}
+{activeTab === 'users' && (
         <div className="px-4 flex flex-col gap-3">
           {users.map(u => {
             const id = u.user_id || u.id;
