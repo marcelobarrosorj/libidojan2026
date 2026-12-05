@@ -1,8 +1,7 @@
-import { SearchScreen } from './components/SearchScreen';
 import { LandingPage } from './components/LandingPage';
 import { Partners } from './components/Partners';
 import React, { useState, useEffect, useRef } from 'react';
-import { getUserById, updateUserProfile } from './services/users';
+import { getUserById } from './services/users';
 import { supabase } from './services/supabase';
 import { User } from './types';
 import {
@@ -12,7 +11,8 @@ import {
   getCurrentUser,
   resendVerification,
   resetPasswordForEmail,
-  updatePassword
+  updatePassword,
+  processEmailConfirmationFromUrl,
 } from './services/auth';
 import { Logo } from './components/Logo';
 import { PinScreen } from './components/PinScreen';
@@ -32,6 +32,7 @@ export default function App() {
   const [supabaseUser, setSupabaseUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [authLoading, setAuthLoading] = useState(false);
+  const [confirmingLink, setConfirmingLink] = useState(false);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -42,11 +43,56 @@ export default function App() {
   const [isResending, setIsResending] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
-  const [isRecovering, setIsRecovering] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState<'request' | 'update' | null>(null);
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [aceitouAviso, setAceitouAviso] = useState(false);
 
   const blurTimeoutRef = useRef<any>(null);
+
+  // Processa retorno de link de confirmacao (/auth/confirm?token_hash=... ou ?code=...)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const temCallback =
+      params.has('token_hash') ||
+      params.has('code') ||
+      params.has('error') ||
+      params.has('error_description') ||
+      window.location.pathname.replace(/\/+$/, '') === '/auth/confirm';
+
+    if (!temCallback || typeof processEmailConfirmationFromUrl !== 'function') return;
+
+    let ativo = true;
+    setConfirmingLink(true);
+    setShowLanding(false);
+
+    processEmailConfirmationFromUrl()
+      .then((res) => {
+        if (!ativo) return;
+        if (res.status === 'confirmed_with_session') {
+          setPendingEmailVerification(false);
+          if (res.tipo === 'recovery') {
+            setRecoveryMode('update');
+            setMsg('Defina sua nova senha abaixo.');
+          } else {
+            setMsg('E-mail confirmado com sucesso!');
+          }
+        } else if (res.status === 'confirmed_no_session') {
+          setPendingEmailVerification(false);
+          setIsLogin(true);
+          setMsg(res.message);
+        } else if (res.status === 'error') {
+          setIsLogin(true);
+          setError(res.message);
+        }
+      })
+      .finally(() => {
+        if (ativo) setConfirmingLink(false);
+      });
+
+    return () => {
+      ativo = false;
+    };
+  }, []);
 
   // PROMO-CAPTURA: guarda o codigo do link (?promo=MAIS18) na entrada do site
   useEffect(() => {
@@ -55,8 +101,8 @@ export default function App() {
       if (pPromo && pPromo.trim()) localStorage.setItem('libido_promo', pPromo.trim().toUpperCase());
     } catch (ePromo) { console.error(ePromo); }
   }, []);
+
   // PROMO-APP: ativa os dias gratis quando surge uma sessao logada
-  // Auto-suficiente: escuta o onAuthStateChange por conta propria
   useEffect(() => {
     const { data: promoData } = supabase.auth.onAuthStateChange((_evento, sessionPromo) => {
       if (!sessionPromo || !sessionPromo.user) return;
@@ -73,7 +119,6 @@ export default function App() {
           } else if (dias === -3) {
             alert('Este link de promoção expirou ou já esgotou seus usos.');
           }
-          // -2 = ja usou uma promocao antes: fica em silencio
         } catch (ePromo2) {
           console.error('PROMO-APP falhou:', ePromo2);
         }
@@ -83,6 +128,7 @@ export default function App() {
       try { promoData?.subscription?.unsubscribe(); } catch (ePromo3) { console.error(ePromo3); }
     };
   }, []);
+
   useEffect(() => {
     const {
       data: { subscription: recoverySubscription }
@@ -102,7 +148,6 @@ export default function App() {
       if (document.hidden) {
         if (!isSafeZone) {
           blurTimeoutRef.current = setTimeout(() => {
-            /* PAUSA-REMOVIDA: sem blur ao navegar */
             setPinVerified(false);
           }, 60000);
         }
@@ -111,15 +156,12 @@ export default function App() {
           clearTimeout(blurTimeoutRef.current);
           blurTimeoutRef.current = null;
         }
-
         document.body.classList.remove('is-hidden');
       }
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
-    // FIX-PRINT: marca d agua com id do usuario. Navegador nao bloqueia print
-    // do sistema, mas cada captura passa a ser rastreavel.
     try {
       const velha = document.getElementById('libido-marca');
       if (velha) velha.remove();
@@ -151,29 +193,33 @@ export default function App() {
     window.addEventListener('profileUpdated', handleProfileUpdate);
 
     const unsubscribe = getCurrentUser(async (currentUser) => {
-  if (currentUser && currentUser.emailVerified) { startPresence((currentUser as any).user_id || (currentUser as any).id); } else { stopPresence(); }
+      if (currentUser && currentUser.emailVerified) {
+        startPresence((currentUser as any).user_id || (currentUser as any).id);
+      } else {
+        stopPresence();
+      }
+
       if (currentUser) {
-      // SESSAO-MORTA: confere com o servidor se a conta de login ainda existe
-      try {
-        const { error: errSessao } = await supabase.auth.getUser();
-        if (errSessao) {
+        try {
+          const { error: errSessao } = await supabase.auth.getUser();
+          if (errSessao) {
+            await supabase.auth.signOut();
+            setUser(null);
+            setSupabaseUser(null);
+            setLoading(false);
+            return;
+          }
+        } catch {
           await supabase.auth.signOut();
           setUser(null);
           setSupabaseUser(null);
           setLoading(false);
           return;
         }
-      } catch (eSessao) {
-        await supabase.auth.signOut();
-        setUser(null);
-        setSupabaseUser(null);
-        setLoading(false);
-        return;
-      }
+
         if (currentUser.emailVerified) {
           setUser(currentUser);
           setPendingEmailVerification(false);
-
           setSupabaseLoading(true);
 
           try {
@@ -187,9 +233,8 @@ export default function App() {
             setLoading(false);
           }
         } else {
-          setPendingEmailVerification(true); // FUNNEL-FIX-ELSE
-          setLoading(false);
           setUser(currentUser);
+          setPendingEmailVerification(true);
           setLoading(false);
         }
       } else {
@@ -199,22 +244,15 @@ export default function App() {
       }
     });
 
-    if (
-      window.location.hash.includes('type=signup') ||
-      window.location.hash.includes('access_token')
-    ) {
-      setTimeout(() => {
-        if (window.location.hash) {
-          window.history.replaceState(null, '', window.location.pathname);
-        }
-      }, 1000);
-    }
-
     return () => {
       recoverySubscription.unsubscribe();
       unsubscribe();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-    try { const mm = document.getElementById('libido-marca'); if (mm) mm.remove(); document.body.classList.remove('is-hidden'); } catch (eM2) { console.error(eM2); }
+      try {
+        const mm = document.getElementById('libido-marca');
+        if (mm) mm.remove();
+        document.body.classList.remove('is-hidden');
+      } catch (eM2) { console.error(eM2); }
       window.removeEventListener('profileUpdated', handleProfileUpdate);
 
       if (blurTimeoutRef.current) {
@@ -226,9 +264,8 @@ export default function App() {
   useEffect(() => {
     if (resendCooldown > 0) {
       const timer = setTimeout(() => {
-        setResendCooldown(resendCooldown - 1);
+        setResendCooldown((c) => Math.max(0, c - 1));
       }, 1000);
-
       return () => clearTimeout(timer);
     }
   }, [resendCooldown]);
@@ -236,7 +273,6 @@ export default function App() {
   const handleOnboardingComplete = async () => {
     if (user) {
       setSupabaseLoading(true);
-
       try {
         const profile = await getUserById(user.id);
         setSupabaseUser(profile);
@@ -260,6 +296,8 @@ export default function App() {
 
       if (!res.session) {
         setPendingEmailVerification(true);
+        setResendCooldown(60);
+        setMsg("Enviamos o link de confirmação! Confira sua caixa de entrada e também a pasta de Spam.");
       } else {
         setUser({
           id: res.user.id,
@@ -268,7 +306,8 @@ export default function App() {
         });
       }
     } catch (err: any) {
-      setError(err.code || err.message);
+      setError(err?.message || err?.code || "Não foi possível criar a conta.");
+      if (err?.retryAfter) setResendCooldown(Number(err.retryAfter));
     } finally {
       setAuthLoading(false);
     }
@@ -290,49 +329,67 @@ export default function App() {
         emailVerified: res.user.emailVerified
       });
 
-      setPendingEmailVerification(false);
+      setPendingEmailVerification(!res.user.emailVerified);
     } catch (err: any) {
-      setError("Não foi possível entrar com estas credenciais. Se acredita que isso é um engano, entre em contato com o suporte: libidoapp@gmail.com.");
+      const m = String(err?.message || '');
+      if (/email not confirmed/i.test(m)) {
+        setPendingEmailVerification(true);
+        setError("");
+        setMsg("Seu e-mail ainda não foi confirmado. Clique no link enviado ou clique em Reenviar E-mail.");
+      } else {
+        setError("Não foi possível entrar com estas credenciais. Verifique e-mail/senha ou contate libidoapp@gmail.com.");
+      }
     } finally {
       setAuthLoading(false);
     }
   };
 
   const handleConfirmCheck = async () => {
-    if (password) {
-      setAuthLoading(true);
-      setError("");
-      setMsg("");
+    setAuthLoading(true);
+    setError("");
+    setMsg("");
 
-      try {
-        const res = await signInWithEmail(email, password);
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      if (userData?.user?.email_confirmed_at) {
+        setUser({
+          id: userData.user.id,
+          email: userData.user.email,
+          emailVerified: true,
+        });
+        setPendingEmailVerification(false);
+        return;
+      }
 
+      const emailAlvo = email || (user && user.email);
+      if (emailAlvo && password) {
+        const res = await signInWithEmail(emailAlvo, password);
         if (res.user.emailVerified) {
           setUser({
             id: res.user.id,
             email: res.user.email,
-            emailVerified: true
+            emailVerified: true,
           });
-
           setPendingEmailVerification(false);
-        } else {
-          setMsg("O e-mail ainda não foi confirmado. Verifique sua caixa de entrada.");
+          return;
         }
-      } catch (err: any) {
-        if (err.message.includes('Invalid login credentials')) {
-          setError("E-mail ou senha incorretos.");
-        } else if (err.message.includes('Email not confirmed')) {
-          setMsg("O e-mail ainda não foi confirmado. Verifique sua caixa de entrada.");
-        } else {
-          setError(err.message);
-        }
-      } finally {
-        setAuthLoading(false);
+        setMsg("O e-mail ainda não foi confirmado. Verifique a caixa de entrada e o Spam.");
+      } else {
+        setPendingEmailVerification(false);
+        setIsLogin(true);
+        setMsg("Se você já clicou no link do e-mail, entre abaixo com seu e-mail e senha.");
       }
-    } else {
-      setPendingEmailVerification(false);
-      setIsLogin(true);
-      setMsg("E-mail confirmado? Entre com sua senha para continuar.");
+    } catch (err: any) {
+      const m = String(err?.message || '');
+      if (/invalid login credentials/i.test(m)) {
+        setError("E-mail ou senha incorretos.");
+      } else if (/email not confirmed/i.test(m)) {
+        setMsg("O e-mail ainda não foi confirmado. Verifique a caixa de entrada e a pasta de Spam.");
+      } else {
+        setError(m || "Erro ao verificar confirmação.");
+      }
+    } finally {
+      setAuthLoading(false);
     }
   };
 
@@ -346,26 +403,18 @@ export default function App() {
 
       await resendVerification(email || (user && user.email));
 
-      setMsg("E-mail reenviado com sucesso!");
+      setMsg("Novo e-mail de confirmação enviado! Confira a caixa de entrada e o Spam.");
       setResendCooldown(60);
     } catch (err: any) {
-      setError("Erro ao reenviar: " + err.message);
+      setError(err?.message || "Erro ao reenviar e-mail.");
+      if (err?.retryAfter) setResendCooldown(Number(err.retryAfter));
     } finally {
       setIsResending(false);
     }
   };
 
   const logout = async () => {
-    if (user) {
-      try {
-        // STATUS-FIX: escrita automatica de status removida (bug do inactive)
-      } catch (err) {
-        console.error('Erro ao atualizar status de saída:', err);
-      }
-    }
-
     await signOutUser();
-
     setPinVerified(false);
     setUser(null);
     setSupabaseUser(null);
@@ -373,23 +422,17 @@ export default function App() {
     setShowLanding(true);
   };
 
-  const [aceitouAviso, setAceitouAviso] = useState(false);
-  const registerWithConfirm = async (e: React.FormEvent) => {
-    await register(e);
-  };
-
   const handlePasswordRecoveryRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-
     setAuthLoading(true);
     setError("");
     setMsg("");
 
     try {
       await resetPasswordForEmail(email);
-      setMsg("Verifique sua caixa de entrada para o link de redefinição de senha.");
+      setMsg("Verifique sua caixa de entrada (e o Spam) para o link de redefinição de senha.");
     } catch (err: any) {
-      setError(err.message);
+      setError(err?.message || "Não foi possível enviar o link de recuperação.");
     } finally {
       setAuthLoading(false);
     }
@@ -397,10 +440,9 @@ export default function App() {
 
   const handlePasswordRecoveryUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-
     setAuthLoading(true);
     if (password !== confirmPassword) {
-      setError('As senhas nao coincidem. Verifique e tente novamente.');
+      setError('As senhas não coincidem. Verifique e tente novamente.');
       setAuthLoading(false);
       return;
     }
@@ -412,20 +454,19 @@ export default function App() {
       setRecoveryMode(null);
       setIsLogin(true);
     } catch (err: any) {
-      setError(err.message);
+      setError(err?.message || "Erro ao salvar nova senha.");
     } finally {
       setAuthLoading(false);
     }
   };
 
-  if (loading || supabaseLoading) {
+  if (loading || supabaseLoading || confirmingLink) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center min-h-screen bg-[var(--libido-bg)] text-[var(--libido-text)]">
         <div className="animate-pulse flex flex-col items-center">
           <div className="mb-4"><Logo size="lg" /></div>
-
           <div className="text-[10px] text-[var(--libido-muted)] tracking-widest uppercase mt-4">
-            Iniciando Conexão Segura
+            {confirmingLink ? 'Confirmando seu E-mail...' : 'Iniciando Conexão Segura'}
           </div>
         </div>
       </div>
@@ -451,7 +492,7 @@ export default function App() {
           </p>
 
           <p className="text-xs text-[var(--libido-muted)] mb-8 bg-black/20 p-4 rounded-xl border border-[var(--libido-border)]/50">
-            Acesse sua caixa de entrada, clique no link de confirmação e volte aqui.
+            Acesse sua caixa de entrada (ou pasta de Spam), clique no botão <strong>Confirmar meu e-mail</strong> e volte aqui.
           </p>
 
           {error && (
@@ -472,22 +513,6 @@ export default function App() {
             >
               {authLoading ? 'VERIFICANDO...' : 'JÁ CONFIRMEI O E-MAIL'}
             </button>
-
-            {!isLogin && (
-              <div className="flex flex-col gap-2">
-                <label className="text-[10px] font-bold tracking-[0.15em] uppercase text-[var(--libido-muted)] ml-1">
-                  Confirmar Senha
-                </label>
-
-                <input
-                  type="password"
-                  placeholder="********"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full bg-[var(--libido-surface-2)] border border-[var(--libido-border)] text-[var(--libido-text)] rounded-2xl px-5 py-4 text-sm focus:outline-none focus:border-[var(--libido-accent)] transition-colors"
-                />
-              </div>
-            )}
 
             <button
               onClick={handleResendVerificationAction}
@@ -516,7 +541,7 @@ export default function App() {
     );
   }
 
-  if (user) {
+  if (user && recoveryMode !== 'update') {
     const su: any = supabaseUser;
     const perfilIncompleto =
       !su ||
@@ -770,7 +795,7 @@ export default function App() {
         ) : (
           <form
             className="flex flex-col gap-5 w-full"
-            onSubmit={isLogin ? login : registerWithConfirm}
+            onSubmit={isLogin ? login : register}
           >
             <div className="flex flex-col gap-2">
               <label className="text-[10px] font-bold tracking-[0.15em] uppercase text-[var(--libido-muted)] ml-1">
@@ -836,6 +861,7 @@ export default function App() {
                 </label>
               </div>
             )}
+
             <button
               type="submit"
               disabled={authLoading || (!isLogin && !aceitouAviso)}

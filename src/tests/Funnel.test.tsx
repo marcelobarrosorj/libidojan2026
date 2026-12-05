@@ -75,7 +75,7 @@ describe('Monetization Funnel Final Verification', () => {
     });
     render(<App />);
     expect(
-      screen.getByText(/Criar conta gratuita/i)
+      screen.getAllByText(/Criar conta gratuita/i)[0]
     ).toBeInTheDocument();
   });
 
@@ -147,7 +147,7 @@ describe('Monetization Funnel Final Verification', () => {
   it('recuperação de senha', async () => {
     render(<App />);
     expect(
-      screen.getByText(/Fazer login/i)
+      screen.getAllByText(/Fazer login/i)[0]
     ).toBeInTheDocument();
   });
 });
