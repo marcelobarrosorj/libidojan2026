@@ -78,3 +78,7 @@ tools/REGRAS_CTO_AGENTE.md
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+tools/startup-desativado-*/
+tools/.sentinela-login.json
+RELATORIO_SENTINELA_*.md
+RELATORIO_SENTINELA_*.log

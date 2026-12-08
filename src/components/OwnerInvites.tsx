@@ -1,5 +1,3 @@
-// OWNER-INVITES: painel do dono para gerar convites premium dentro do app.
-// So aparece para quem tem role/plan owner ou admin. Codigos de uso unico.
 import { useEffect, useState } from 'react';
 import { supabase } from '../services/supabase';
 
@@ -11,13 +9,13 @@ export function OwnerInvites() {
   const [copiado, setCopiado] = useState(false);
 
   useEffect(() => {
-    (supabase as any).auth.getUser().then(async ({ data }: any) => {
+    supabase.auth.getUser().then(async ({ data }) => {
       const uid = data?.user?.id;
       if (!uid) { setEhDono(false); return; }
-      const { data: u } = await (supabase as any)
+      const { data: u } = await supabase
         .from('users')
         .select('role, plan')
-        .eq('user_id', uid)
+        .eq('user_id', String(uid))
         .maybeSingle();
       setEhDono(!!u && (u.role === 'owner' || u.role === 'admin' || u.plan === 'owner' || u.plan === 'admin'));
     });
@@ -35,12 +33,12 @@ export function OwnerInvites() {
       for (let i = 0; i < 6; i++) suf += chars[buf[i] % chars.length];
       const code = 'LIB-PREM-' + suf;
       const horas = duracao === '24h' ? 24 : duracao === '7d' ? 168 : null;
-      const { error } = await (supabase as any)
+      const { error } = await supabase
         .from('premium_invite_codes')
         .insert({ code, duration_hours: horas, max_uses: 1 });
       if (error) throw error;
-      setLink('https://libidoapp.com.br/invite/' + code);
-    } catch (eG) {
+      setLink('https://www.libidoapp.com.br/invite/' + code);
+    } catch {
       alert('Erro ao gerar convite. Tente novamente.');
     } finally {
       setGerando(false);

@@ -3,7 +3,7 @@ import { ReactNode } from "react";
 
 // TEMA-INIT: aplica o tema salvo antes do primeiro render (roda 1x, ao carregar o app)
 try {
-  if (typeof window !== 'undefined' && localStorage.getItem('libido_tema') === 'claro') {
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function' && localStorage.getItem('libido_tema') === 'claro') {
     document.documentElement.classList.add('tema-claro');
   }
 } catch (eTema) { console.error(eTema); }
