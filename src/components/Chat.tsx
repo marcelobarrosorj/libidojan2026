@@ -1,6 +1,5 @@
-import { sanitizarImagem } from '../services/media';
 import { isDemoId } from "../demo";
-import { useState, useEffect, useRef, useCallback } from "react";;
+import { useState, useEffect, useRef, useCallback } from "react";
 import {
   Search,
   ArrowLeft,
@@ -10,25 +9,36 @@ import {
   Camera,
   Eye,
   EyeOff,
-  Smile,
-  Mic,
-  Phone,
   MoreVertical,
+  Trash2,
+  X,
+  User as UserIcon,
 } from "lucide-react";
 import { User, Message } from "../types";
 import { ProtectedImage } from "./ProtectedImage";
 import { formatUserNumber } from "../utils/formatUserNumber";
-import { listenAllUserMessages, sendMessage } from "../services/chat";
+import {
+  listenAllUserMessages,
+  sendMessage,
+  invalidarOcultas,
+  markMessagesAsDelivered,
+  markMessagesAsRead,
+} from "../services/chat";
 import { getUsersByIds } from "../services/users";
 import MidiaUnica from "./MidiaUnica";
 import {
-  listarConversas, apagarParaMim, apagarParaTodos, limparConversa,
-  apagarConversa, podeApagarParaTodos, type ConversaResumo,
+  listarConversas,
+  apagarParaMim,
+  apagarParaTodos,
+  limparConversa,
+  apagarConversa,
+  podeApagarParaTodos,
+  type ConversaResumo,
 } from "../services/chatModeracao";
-import { markMessagesAsDelivered, markMessagesAsRead } from '../services/chat';
-import { playMessageSound } from '../services/sounds';
+import { playMessageSound } from "../services/sounds";
 import { supabase } from "../services/supabase";
-import { dedupeMensagens } from '../utils/dedupe';
+import { dedupeMensagens } from "../utils/dedupe";
+import { isUserOnline, formatarTempoOffline } from "../utils/presenceText";
 
 interface ChatProps {
   user?: User;
@@ -48,15 +58,20 @@ interface ChatContact {
   time: string;
   unread: number;
   online: boolean;
+  lastSeen?: string | null;
   lastMessageTime: number;
+  rawUser?: any;
 }
 
 interface ChatMessage {
   id: string;
+  from: string;
+  to: string;
+  createdAt: number;
   text: string;
   time: string;
   fromMe: boolean;
-  status: "sending" | "sent" | "delivered" | "read";
+  status: "sending" | "sent" | "delivered" | "read" | "failed";
   viewed?: boolean;
 }
 
@@ -72,25 +87,15 @@ function MessageStatus({ status }: { status: string }) {
   return null;
 }
 
-// CHAT7-8: rotulo da ultima mensagem na lista de conversas
 const previewFor = (t: string, fromId?: string, meId?: string) => {
   if (t === "[FOTO-REMOVIDA]") return "Foto removida";
-  if (t === "[FOTO1X-VISTA]") return fromId && meId && fromId === meId ? "Mensagem aberta" : "Foto visualizada";
+  if (t === "[FOTO1X-VISTA]")
+    return fromId && meId && fromId === meId ? "Mensagem aberta" : "Foto visualizada";
   if (t.startsWith("[FOTO1X]")) return "Foto (1x)";
   if (t.startsWith("[FOTO]")) return "Foto";
   return t;
 };
 
-// CHAT7-8: atualiza o conteudo de uma mensagem no banco
-const updateMessageContent = async (messageId: string, newContent: string) => {
-  const { error } = await supabase
-    .from("messages")
-    .update({ content: newContent })
-    .eq("id", messageId);
-  if (error) console.error("CHAT7-8 update falhou:", error.message);
-};
-
-// CHAT7-8: apaga o arquivo da foto de CHAT no Storage (funcao segura no banco)
 const deleteChatPhotoFile = async (url: string) => {
   try {
     const marker = "/object/public/photos/";
@@ -104,7 +109,6 @@ const deleteChatPhotoFile = async (url: string) => {
   }
 };
 
-// CHAT9: canal de "digitando..." em tempo real (sem banco e sem SQL)
 const createTypingChannel = (
   meId: string,
   partnerId: string,
@@ -124,7 +128,9 @@ const createTypingChannel = (
       try {
         const p = ch.send({ type: "broadcast", event: "typing", payload: { userId: meId } });
         if (p && typeof p.catch === "function") p.catch(() => {});
-      } catch (e) { console.error(e); }
+      } catch (e) {
+        console.error(e);
+      }
     },
     cleanup: () => {
       supabase.removeChannel(ch);
@@ -148,13 +154,17 @@ export function Chat({
 
   const [conversas, setConversas] = useState<ConversaResumo[]>([]);
   const [midiaAberta, setMidiaAberta] = useState<string | null>(null);
-  // CHAT-MENU-EXCLUIR: mensagem alvo do menu de exclusao
-  const [menuMsg, setMenuMsg] = useState<any>(null);
+  const [menuMsg, setMenuMsg] = useState<ChatMessage | null>(null);
+  const [menuConversaAberto, setMenuConversaAberto] = useState(false);
+  const [avatarZoomUrl, setAvatarZoomUrl] = useState<string | null>(null);
 
   const recarregarConversas = useCallback(async () => {
     if (!userId) return;
-    try { setConversas(await listarConversas()); }
-    catch (e) { console.error("[chat] listarConversas", e); }
+    try {
+      setConversas(await listarConversas());
+    } catch (e) {
+      console.error("[chat] listarConversas", e);
+    }
   }, [userId]);
 
   useEffect(() => {
@@ -163,46 +173,71 @@ export function Chat({
     return () => clearInterval(t);
   }, [recarregarConversas]);
 
-  async function acoesMensagem(msg: any) {
-    // CHAT-MENU-EXCLUIR: abre o menu proprio em vez do prompt nativo
-    setMenuMsg(msg);
-  }
-
-  async function acoesConversa(peerId: string) {
-    const e = window.prompt("1 - Limpar conversa\n2 - Apagar conversa", "1");
-    if (!e) return;
+  const handleConfirmarApagarMsg = async (modo: "mim" | "todos") => {
+    const alvo = menuMsg;
+    if (!alvo) return;
+    setMenuMsg(null);
     try {
-      if (e.trim() === "1") await limparConversa(peerId);
-      else if (e.trim() === "2") { await apagarConversa(peerId); setActiveChat(null); }
-      else return;
+      if (modo === "mim") {
+        await apagarParaMim(alvo.id);
+      } else {
+        const ok = await apagarParaTodos(alvo.id);
+        if (ok === false) {
+          alert("Não foi possível apagar para todos (prazo de 48h expirado ou sem permissão).");
+          return;
+        }
+      }
+      invalidarOcultas();
+      setAllMessages((prev) => prev.filter((m) => String(m.id) !== String(alvo.id)));
+      void recarregarConversas();
+    } catch (err) {
+      console.error("[chat] erro ao apagar mensagem:", err);
+      alert("Não foi possível apagar a mensagem agora.");
+    }
+  };
+
+  const handleAcaoConversa = async (acao: "limpar" | "apagar", peerId: string) => {
+    setMenuConversaAberto(false);
+    const textoConfirma =
+      acao === "limpar"
+        ? "Limpar todas as mensagens desta conversa para você?"
+        : "Apagar esta conversa da sua lista?";
+    if (!window.confirm(textoConfirma)) return;
+    try {
+      if (acao === "limpar") {
+        await limparConversa(peerId);
+      } else {
+        await apagarConversa(peerId);
+        setActiveChat(null);
+      }
+      invalidarOcultas();
       setAllMessages((p: any[]) => p.filter((m) => m.from !== peerId && m.to !== peerId));
-      recarregarConversas();
-    } catch (err) { console.error("[chat] conversa", err); }
-  }
-  // CHAT6-FONTE: tamanho da letra ajustavel, salvo no navegador
+      void recarregarConversas();
+    } catch (err) {
+      console.error("[chat] conversa", err);
+      alert("Não foi possível concluir a ação agora.");
+    }
+  };
+
   const [fontSize, setFontSize] = useState(() =>
     Number(localStorage.getItem("libido_chat_font") || 15)
   );
-  // CHAT6-FOTO: estado de envio de foto
   const [sendingPhoto, setSendingPhoto] = useState(false);
-  // CHAT8: modo da proxima foto (normal ou visualizacao unica) + overlay
   const pickOnceRef = useRef(false);
   const [viewOnceUrl, setViewOnceUrl] = useState<string | null>(null);
   const viewOnceMsgId = useRef<string | null>(null);
-  // CHAT9: outro lado digitando
+
   const [partnerTyping, setPartnerTyping] = useState(false);
   const typingChannelRef = useRef<ReturnType<typeof createTypingChannel> | null>(null);
   const typingHideRef = useRef<any>(null);
   const lastTypingSentRef = useRef(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const lastReceivedAt = useRef(0); // SOM-NOVA
+  const lastReceivedAt = useRef(0);
 
-  // TRAVA-FIX: abre a conversa apenas quando o alvo (id) realmente muda.
-  // Antes, qualquer mudanca de referencia em user reabria o chat e travava a tela.
   const alvoAplicado = useRef<string | null>(null);
   useEffect(() => {
-    const alvo = user ? (user.user_id || user.id) : null;
+    const alvo = user ? user.user_id || user.id : null;
     if (!alvo) return;
     if (alvoAplicado.current === alvo) return;
     alvoAplicado.current = alvo;
@@ -211,6 +246,9 @@ export function Chat({
 
   const voltarParaLista = () => {
     alvoAplicado.current = null;
+    setMenuMsg(null);
+    setMenuConversaAberto(false);
+    setAvatarZoomUrl(null);
     setActiveChat(null);
   };
 
@@ -223,7 +261,6 @@ export function Chat({
     }
   };
 
-  // CHAT-ABRE-NO-FIM: posiciona na ultima mensagem ao abrir a conversa, sem animacao
   useEffect(() => {
     if (!activeChat) return;
     const irParaOFim = () => scrollToBottom("auto");
@@ -232,8 +269,6 @@ export function Chat({
     return () => marcas.forEach((id) => window.clearTimeout(id));
   }, [activeChat]);
 
-  // SCROLL-TRAVA: o poll de 5s recria o array. A chave abaixo so muda com
-  // mensagem nova (id ou quantidade), nunca com mudanca de status.
   const chaveScroll = useRef<string>("");
   const pertoDoFim = useRef<boolean>(true);
   const assinaturaMsgs = useRef<string>("");
@@ -271,7 +306,6 @@ export function Chat({
         assinaturaMsgs.current = assinatura;
         setAllMessages(messages);
       }
-      // SOM-NOVA: toca quando chega mensagem nova de outra pessoa
       const recebidas = messages.filter((m) => m.to === userId);
       if (recebidas.length > 0) {
         const maxT = Math.max(...recebidas.map((m) => m.createdAt));
@@ -289,7 +323,6 @@ export function Chat({
     return () => unsubscribe();
   }, [userId]);
 
-  // CHAT9-DIGITANDO: canal de tempo real da conversa aberta
   useEffect(() => {
     if (!userId || !activeChat) {
       setPartnerTyping(false);
@@ -307,18 +340,26 @@ export function Chat({
     };
   }, [userId, activeChat]);
 
-  // FOTO-CONTATO: busca o perfil real quando a conversa vem do Radar/Perfil e nao ha historico.
-  // Sem isso, quem nunca trocou mensagem caia no avatar generico do DiceBear.
   const [contatoExtra, setContatoExtra] = useState<any>(null);
   useEffect(() => {
-    if (!activeChat) { setContatoExtra(null); return; }
+    if (!activeChat) {
+      setContatoExtra(null);
+      return;
+    }
     const jaTem = users.some((u) => (u.user_id || u.id) === activeChat);
-    if (jaTem) { setContatoExtra(null); return; }
+    if (jaTem) {
+      setContatoExtra(null);
+      return;
+    }
     let vivo = true;
     getUsersByIds([activeChat])
-      .then((arr) => { if (vivo) setContatoExtra(arr && arr[0] ? arr[0] : null); })
+      .then((arr) => {
+        if (vivo) setContatoExtra(arr && arr[0] ? arr[0] : null);
+      })
       .catch(() => {});
-    return () => { vivo = false; };
+    return () => {
+      vivo = false;
+    };
   }, [activeChat, users]);
 
   const otherUsers = (() => {
@@ -329,7 +370,7 @@ export function Chat({
       if (!id || id === userId || vistos.has(id)) continue;
       vistos.add(id);
       const u = users.find((x) => (x.user_id || x.id) === id);
-      base.push(u || { id, user_id: id, name: "Usuario", avatar: "", isOnline: false });
+      base.push(u || { id, user_id: id, name: "Usuário", avatar: "", isOnline: false });
     }
     for (const u of users) {
       const id = u.user_id || u.id;
@@ -340,7 +381,6 @@ export function Chat({
     return base;
   })();
 
-  // TICKS-EFEITO: enquanto o chat esta aberto, marca recebidas como entregues
   useEffect(() => {
     if (!userId) return;
     markMessagesAsDelivered(userId);
@@ -348,16 +388,21 @@ export function Chat({
     return () => clearInterval(t);
   }, [userId]);
 
-  // TICKS-LEITURA: marca como LIDAS so quando ha pendentes e o conjunto mudou.
-  // Antes, o realtime devolvia um array novo, o efeito rodava de novo e travava o app.
   const ultimaLeitura = useRef<string>("");
   useEffect(() => {
     if (!userId || !activeChat) return;
     const pendentes = allMessages.filter(
-      (m) => m.from === activeChat && m.to === userId && m.status !== "read",
+      (m) => m.from === activeChat && m.to === userId && m.status !== "read"
     );
     if (pendentes.length === 0) return;
-    const chave = userId + "|" + activeChat + "|" + pendentes.length + "|" + (pendentes[0] && pendentes[0].id ? pendentes[0].id : "");
+    const chave =
+      userId +
+      "|" +
+      activeChat +
+      "|" +
+      pendentes.length +
+      "|" +
+      (pendentes[0] && pendentes[0].id ? pendentes[0].id : "");
     if (ultimaLeitura.current === chave) return;
     ultimaLeitura.current = chave;
     markMessagesAsRead(userId, activeChat);
@@ -367,18 +412,16 @@ export function Chat({
     .map((u) => {
       const id = u.user_id || u.id || "";
       const userMsgs = allMessages.filter(
-        (m) =>
-          (m.from === id && m.to === userId) ||
-          (m.to === id && m.from === userId),
+        (m) => (m.from === id && m.to === userId) || (m.to === id && m.from === userId)
       );
-      const lastMsg =
-        userMsgs.length > 0 ? userMsgs[userMsgs.length - 1] : null;
+      const lastMsg = userMsgs.length > 0 ? userMsgs[userMsgs.length - 1] : null;
       return {
         id,
         name: u.nickname || u.name || "User",
         userNumber: u.userNumber,
         avatar:
-          u.photo_url || (u as any)?.photos?.[0] ||
+          u.photo_url ||
+          (u as any)?.photos?.[0] ||
           "https://api.dicebear.com/7.x/avataaars/svg?seed=fallback",
         lastMessage: lastMsg ? previewFor(lastMsg.text, lastMsg.from, userId) : "Iniciar conversa",
         time: lastMsg
@@ -388,8 +431,10 @@ export function Chat({
             })
           : "",
         unread: userMsgs.filter((m) => m.to === userId && m.status !== "read").length,
-        online: !!u.isOnline,
+        online: isUserOnline(u),
+        lastSeen: (u as any)?.last_seen || (u as any)?.updated_at || null,
         lastMessageTime: lastMsg ? lastMsg.createdAt : 0,
+        rawUser: u,
       };
     })
     .filter((c) => c.lastMessageTime > 0 || searchQuery.trim() !== "");
@@ -397,24 +442,31 @@ export function Chat({
   contacts.sort((a, b) => b.lastMessageTime - a.lastMessageTime);
 
   const filteredContacts = contacts.filter((c) =>
-    c.name.toLowerCase().includes(searchQuery.toLowerCase()),
+    c.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   let activeChatContact = contacts.find((c) => c.id === activeChat);
 
-  // TELA-PRETA-FIX: garante que a conversa aberta sempre tenha um contato (ex: aberta pelo Radar/perfil sem historico)
   if (!activeChatContact && activeChat) {
-    const uFb = users.find((u) => (u.user_id || u.id) === activeChat) || contatoExtra || ((user && (user.user_id || user.id) === activeChat) ? user : null);
+    const uFb =
+      users.find((u) => (u.user_id || u.id) === activeChat) ||
+      contatoExtra ||
+      (user && (user.user_id || user.id) === activeChat ? user : null);
     activeChatContact = {
       id: activeChat,
-      name: (uFb as any)?.nickname || (uFb as any)?.name || 'Usuario',
+      name: (uFb as any)?.nickname || (uFb as any)?.name || "Usuário",
       userNumber: (uFb as any)?.userNumber,
-      avatar: (uFb as any)?.photo_url || ((uFb as any)?.photos && (uFb as any).photos[0]) || 'https://api.dicebear.com/7.x/avataaars/svg?seed=fallback',
-      lastMessage: 'Iniciar conversa',
-      time: '',
+      avatar:
+        (uFb as any)?.photo_url ||
+        ((uFb as any)?.photos && (uFb as any).photos[0]) ||
+        "https://api.dicebear.com/7.x/avataaars/svg?seed=fallback",
+      lastMessage: "Iniciar conversa",
+      time: "",
       unread: 0,
-      online: !!(uFb as any)?.isOnline,
+      online: isUserOnline(uFb),
+      lastSeen: (uFb as any)?.last_seen || (uFb as any)?.updated_at || null,
       lastMessageTime: 0,
+      rawUser: uFb,
     };
   }
 
@@ -423,13 +475,14 @@ export function Chat({
       id: user.user_id || user.id,
       name: user.nickname || user.name || "User",
       avatar:
-        user.photo_url ||
-        "https://api.dicebear.com/7.x/avataaars/svg?seed=fallback",
+        user.photo_url || "https://api.dicebear.com/7.x/avataaars/svg?seed=fallback",
       lastMessage: "",
       time: "",
       unread: 0,
-      online: !!user.isOnline,
+      online: isUserOnline(user),
+      lastSeen: (user as any)?.last_seen || (user as any)?.updated_at || null,
       lastMessageTime: Date.now(),
+      rawUser: user,
     };
   }
 
@@ -437,46 +490,51 @@ export function Chat({
     .filter(
       (m) =>
         (m.from === activeChat && m.to === userId) ||
-        (m.to === activeChat && m.from === userId),
+        (m.to === activeChat && m.from === userId)
     )
     .map((m) => ({
       id: m.id,
+      from: m.from,
+      to: m.to,
+      createdAt: m.createdAt,
       text: m.text,
       time: new Date(m.createdAt).toLocaleTimeString("pt-BR", {
         hour: "2-digit",
         minute: "2-digit",
       }),
       fromMe: m.from === userId,
-            viewed: !!(m as any).viewedAt,
-status: (m.status as any) || "sent",
+      viewed: !!(m as any).viewedAt,
+      status: (m.status as any) || "sent",
     }));
+
+  const verificarAcessoEnvio = (): boolean => {
+    if (isPremium !== false) return true;
+    const _u: any = (currentUser as any) || {};
+    if (_u.is_banned === true) {
+      alert("Sua conta está suspensa. Fale com o suporte.");
+      return false;
+    }
+    if (_u.is_deleted === true) {
+      alert("Sua conta foi excluída. Crie uma nova ou fale com o suporte.");
+      return false;
+    }
+    onShowPremiumModal?.();
+    return false;
+  };
 
   const handleSend = async () => {
     if (!messageInput.trim() || !activeChat || !userId) return;
-    if (isPremium === false) {
-      // ACESSO-NEGADO-MSG: diz o motivo real em vez de falhar em silencio
-      const _u: any = (currentUser as any) || {};
-      const _motivo = _u.is_banned === true
-        ? 'Sua conta esta suspensa. Fale com o suporte.'
-        : _u.is_deleted === true
-        ? 'Sua conta foi excluida. Crie uma nova ou fale com o suporte.'
-        : 'Seu acesso premium nao esta ativo. Ative com um convite ou assinatura.';
-      alert(_motivo);
-      return;
-      onShowPremiumModal?.();
-      return;
-    }
+    if (!verificarAcessoEnvio()) return;
     const text = messageInput;
     setMessageInput("");
     await sendMessage({
       from: userId,
       to: activeChat,
-      text: text,
+      text,
       createdAt: Date.now(),
     });
   };
 
-  // CHAT6-FONTE: cicla o tamanho da letra e salva a escolha
   const FONT_SIZES = [13, 15, 17, 19];
   const cycleFont = () => {
     const next = FONT_SIZES[(FONT_SIZES.indexOf(fontSize) + 1) % FONT_SIZES.length];
@@ -484,30 +542,16 @@ status: (m.status as any) || "sent",
     localStorage.setItem("libido_chat_font", String(next));
   };
 
-  // CHAT6-FOTO: sobe a foto no Storage e envia como [FOTO]url ou [FOTO1X]url
   const handlePhoto = async (file: File) => {
     if (!userId || !activeChat) return;
     if (isDemoId(activeChat)) return;
-    if (isPremium === false) {
-      // ACESSO-NEGADO-MSG: diz o motivo real em vez de falhar em silencio
-      const _u: any = (currentUser as any) || {};
-      const _motivo = _u.is_banned === true
-        ? 'Sua conta esta suspensa. Fale com o suporte.'
-        : _u.is_deleted === true
-        ? 'Sua conta foi excluida. Crie uma nova ou fale com o suporte.'
-        : 'Seu acesso premium nao esta ativo. Ative com um convite ou assinatura.';
-      alert(_motivo);
-      return;
-      onShowPremiumModal?.();
-      return;
-    }
+    if (!verificarAcessoEnvio()) return;
     const once = pickOnceRef.current;
     pickOnceRef.current = false;
     setSendingPhoto(true);
     try {
       const path = `${userId}/chat-${Date.now()}-${file.name}`;
-      const { error } = await supabase
-        .storage
+      const { error } = await supabase.storage
         .from("photos")
         .upload(path, file, { contentType: file.type });
       if (error) throw error;
@@ -525,7 +569,6 @@ status: (m.status as any) || "sent",
     }
   };
 
-  // CHAT9: ao digitar, avisa o outro lado (no maximo 1x a cada 1,5s)
   const handleInputChange = (v: string) => {
     setMessageInput(v);
     const now = Date.now();
@@ -535,28 +578,24 @@ status: (m.status as any) || "sent",
     }
   };
 
-  // CHAT7: excluir a foto enviada para os dois lados (apaga do servidor)
-  // CHAT9: exclusao para todos passa pela RPC, que destroi midia e midia_unica
   const deletePhotoForAll = async (msg: ChatMessage) => {
-    if (!confirm("Excluir esta foto para os dois? Ela sera apagada do servidor.")) return;
+    if (!confirm("Excluir esta foto para os dois? Ela será apagada do servidor.")) return;
     try {
       const { data, error } = await supabase.rpc("apagar_para_todos", {
         p_message: msg.id,
       });
       if (error) throw error;
       if (data === false) {
-        alert("Nao foi possivel excluir: a mensagem tem mais de 48h ou nao e sua.");
+        alert("Não foi possível excluir: a mensagem tem mais de 48h ou não é sua.");
         return;
       }
       setAllMessages((prev) => prev.filter((x) => x.id !== msg.id));
     } catch (e) {
       console.error("[chat] apagar_para_todos", e);
-      alert("Nao foi possivel excluir a foto.");
+      alert("Não foi possível excluir a foto.");
     }
   };
 
-  // CHAT8: abrir a foto de visualizacao unica (marca como vista; o arquivo e apagado ao fechar)
-  // CHAT8: a URL e reivindicada no servidor; a segunda tentativa nao devolve nada
   const openViewOnce = async (msg: ChatMessage) => {
     if (!msg.text || !msg.text.startsWith("[FOTO1X]")) return;
 
@@ -573,19 +612,17 @@ status: (m.status as any) || "sent",
       if (error) throw error;
       const linha = Array.isArray(data) ? data[0] : data;
       if (!linha || linha.ja_aberta || !linha.url) {
-        alert("Esta foto e de visualizacao unica e ja foi aberta.");
+        alert("Esta foto é de visualização única e já foi aberta.");
         return;
       }
       viewOnceMsgId.current = msg.id;
       setViewOnceUrl(String(linha.url));
     } catch (e) {
       console.error("[chat] abrir_foto_unica", e);
-      alert("Nao foi possivel abrir a foto.");
+      alert("Não foi possível abrir a foto.");
     }
   };
 
-  // CHAT8-FIX: o arquivo da foto so e apagado quando a visualizacao e FECHADA
-  // CHAT8-FIX: ao fechar, o consumo e confirmado no servidor
   const closeViewOnce = () => {
     const idPendente = viewOnceMsgId.current;
     const urlAtual = viewOnceUrl;
@@ -596,13 +633,35 @@ status: (m.status as any) || "sent",
         .rpc("confirmar_midia_consumida", { p_message: idPendente })
         .then(
           () => undefined,
-          (e) => console.error("[chat] confirmar_midia_consumida", e),
+          (e) => console.error("[chat] confirmar_midia_consumida", e)
         );
     }
     if (urlAtual) deleteChatPhotoFile(urlAtual);
   };
 
+  const abrirPerfilContato = () => {
+    if (!activeChatContact) return;
+    const perfilAlvo = activeChatContact.rawUser || {
+      id: activeChatContact.id,
+      user_id: activeChatContact.id,
+      nickname: activeChatContact.name,
+      photo_url: activeChatContact.avatar,
+    };
+    navigate?.("viewprofile", { user: perfilAlvo });
+  };
+
   if (activeChat && activeChatContact) {
+    const statusTexto = partnerTyping
+      ? "digitando..."
+      : activeChatContact.online
+      ? "Online agora"
+      : formatarTempoOffline(
+          activeChatContact.rawUser || {
+            last_seen: activeChatContact.lastSeen,
+            is_online: false,
+          }
+        );
+
     return (
       <div className="fixed top-0 left-0 w-full h-[100dvh] z-[900] md:static md:w-full md:h-full md:flex-1 md:z-auto flex flex-col bg-[var(--libido-bg)] text-[var(--libido-text)] overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:pt-0 md:pb-0">
         {/* HEADER DA CONVERSA */}
@@ -615,7 +674,14 @@ status: (m.status as any) || "sent",
           >
             <ArrowLeft size={20} />
           </button>
-          <div className="relative flex-shrink-0">
+
+          {/* Avatar clicavel com zoom estilo WhatsApp */}
+          <button
+            type="button"
+            onClick={() => setAvatarZoomUrl(activeChatContact!.avatar)}
+            title="Ampliar foto do contato"
+            className="relative flex-shrink-0 rounded-full focus:outline-none active:scale-95 transition-transform"
+          >
             <ProtectedImage
               currentUser={currentUser}
               src={activeChatContact.avatar}
@@ -623,42 +689,59 @@ status: (m.status as any) || "sent",
               alt=""
               semMarca
             />
-            {activeChatContact.online && (
-              <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-[#12121a]" />
-            )}
-          </div>
-          <div className="flex-1 min-w-0">
+            <div
+              className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-[#12121a] ${
+                activeChatContact.online ? "bg-green-500" : "bg-neutral-500"
+              }`}
+            />
+          </button>
+
+          {/* Nome e status clicaveis para abrir perfil */}
+          <button
+            type="button"
+            onClick={abrirPerfilContato}
+            className="flex-1 min-w-0 text-left"
+          >
             <h3 className="text-sm font-bold text-[var(--libido-text)] truncate">
               {activeChatContact.name}
             </h3>
-            {/* CHAT9: status vira "digitando..." quando o outro esta escrevendo */}
             <p
-              className={`text-[12px] ${
+              className={`text-[12px] truncate ${
                 partnerTyping
                   ? "text-[var(--libido-accent)] font-bold"
-                  : "text-[var(--libido-muted)] opacity-60"
+                  : activeChatContact.online
+                  ? "text-green-400 font-semibold"
+                  : "text-[var(--libido-muted)] opacity-70"
               }`}
             >
-              {partnerTyping
-                ? "digitando..."
-                : activeChatContact.online
-                ? "online"
-                : "visto por ultimo recentemente"}
+              {statusTexto}
             </p>
-          </div>
-          {/* CHAT6-FONTE: botao Aa para mudar o tamanho da letra */}
+          </button>
+
           <button
+            type="button"
             onClick={cycleFont}
             title="Tamanho da letra"
             className="flex-shrink-0 w-9 h-9 rounded-full border border-[var(--libido-border)] text-[13px] font-bold text-[var(--libido-muted)] hover:text-[var(--libido-text)] flex items-center justify-center"
           >
             Aa
           </button>
+
+          <button
+            type="button"
+            onClick={() => setMenuConversaAberto(true)}
+            title="Opções da conversa"
+            aria-label="Opções da conversa"
+            className="flex-shrink-0 w-9 h-9 rounded-full border border-[var(--libido-border)] text-[var(--libido-muted)] hover:text-[var(--libido-text)] flex items-center justify-center"
+          >
+            <MoreVertical size={17} />
+          </button>
         </div>
+
         {/* AREA DE MENSAGENS */}
         <div
           ref={messagesEndRef}
-          className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-3 py-4 space-y-1.5"
+          className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-3 py-4 space-y-2"
           style={{
             backgroundImage:
               "radial-gradient(circle at 50% 50%, rgba(255,179,0,0.02) 0%, transparent 70%)",
@@ -666,11 +749,9 @@ status: (m.status as any) || "sent",
         >
           {isDemoId(activeChat) && (
             <div className="bg-orange-500/20 text-orange-400 text-[12px] font-bold text-center py-2 px-4 rounded-xl border border-orange-500/30 mb-4 mt-2">
-              <p className="uppercase tracking-widest">
-                Conversa de Demonstracao
-              </p>
+              <p className="uppercase tracking-widest">Conversa de Demonstração</p>
               <p className="opacity-70 mt-1 font-semibold">
-                Respostas automaticas nao estao ativas.
+                Respostas automáticas não estão ativas.
               </p>
             </div>
           )}
@@ -679,18 +760,30 @@ status: (m.status as any) || "sent",
               Hoje
             </span>
           </div>
+
           {dedupeMensagens(activeChatMessages).map((msg) => (
-          <div
-            key={"w-" + msg.id}
-            style={{ display: "contents" }}
-            onContextMenu={(e) => { e.preventDefault(); acoesMensagem(msg); }}
-          >
             <div
               key={msg.id}
-              className={`flex ${
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenuMsg(msg);
+              }}
+              className={`flex items-end gap-1.5 ${
                 msg.fromMe ? "justify-end" : "justify-start"
-              } w-full`}
+              } w-full group`}
             >
+              {msg.fromMe && (
+                <button
+                  type="button"
+                  onClick={() => setMenuMsg(msg)}
+                  title="Apagar mensagem"
+                  aria-label="Apagar mensagem"
+                  className="p-1.5 rounded-full text-[var(--libido-muted)] opacity-50 hover:opacity-100 hover:text-red-400 hover:bg-white/5 transition-all shrink-0"
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
+
               <div
                 className={`max-w-[78%] min-w-0 px-3 py-2 rounded-3xl relative flex-shrink-0 ${
                   msg.fromMe
@@ -701,7 +794,13 @@ status: (m.status as any) || "sent",
                 {msg.text === "[FOTO1X]" ? (
                   <button
                     type="button"
-                    onClick={() => { if (msg.viewed) { alert("Esta foto e de visualizacao unica e ja foi aberta."); return; } openViewOnce(msg); }}
+                    onClick={() => {
+                      if (msg.viewed) {
+                        alert("Esta foto é de visualização única e já foi aberta.");
+                        return;
+                      }
+                      openViewOnce(msg);
+                    }}
                     className="flex items-center gap-2 text-[13px] font-bold px-3 py-2 rounded-2xl bg-black/30 text-[var(--libido-text)]"
                   >
                     {msg.viewed ? "Foto visualizada" : "Foto (1x)"}
@@ -711,17 +810,17 @@ status: (m.status as any) || "sent",
                     Foto removida
                   </p>
                 ) : msg.text === "[FOTO1X-VISTA]" ? (
-                    <div className="flex items-center gap-2 py-1">
-                      <EyeOff size={16} className="text-[var(--libido-muted)] flex-shrink-0" />
-                      <p className="italic text-[var(--libido-muted)] text-[13px]">
-                        {msg.fromMe ? "Mensagem aberta" : "Foto visualizada"}
-                      </p>
-                    </div>
+                  <div className="flex items-center gap-2 py-1">
+                    <EyeOff size={16} className="text-[var(--libido-muted)] flex-shrink-0" />
+                    <p className="italic text-[var(--libido-muted)] text-[13px]">
+                      {msg.fromMe ? "Mensagem aberta" : "Foto visualizada"}
+                    </p>
+                  </div>
                 ) : msg.text.startsWith("[FOTO1X]") ? (
                   msg.fromMe ? (
                     <div className="w-[220px] h-[140px] rounded-xl mb-1 bg-black/30 border border-white/10 flex flex-col items-center justify-center gap-1">
                       <span className="text-[var(--libido-muted)] text-[13px] font-bold">
-                        Foto ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â visualizacao unica
+                        Foto — visualização única
                       </span>
                       <span className="text-[var(--libido-muted)] opacity-50 text-[12px]">
                         1x
@@ -729,7 +828,13 @@ status: (m.status as any) || "sent",
                     </div>
                   ) : (
                     <button
-                      onClick={() => { if (msg.viewed) { alert("Esta foto e de visualizacao unica e ja foi aberta."); return; } openViewOnce(msg); }}
+                      onClick={() => {
+                        if (msg.viewed) {
+                          alert("Esta foto é de visualização única e já foi aberta.");
+                          return;
+                        }
+                        openViewOnce(msg);
+                      }}
                       className="w-[220px] h-[140px] rounded-xl mb-1 bg-black/30 border border-white/10 flex flex-col items-center justify-center gap-1 hover:bg-black/40"
                     >
                       <span className="text-[var(--libido-text)] text-[12px] font-bold">
@@ -750,110 +855,61 @@ status: (m.status as any) || "sent",
                     />
                     {msg.fromMe && (
                       <button
+                        type="button"
                         onClick={() => deletePhotoForAll(msg)}
                         title="Excluir para os dois"
-                        className="absolute top-1 right-1 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center text-[12px] font-bold hover:bg-black/80"
+                        className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center text-[14px] font-bold hover:bg-red-600 transition-colors"
                       >
-                        ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢
+                        ×
                       </button>
                     )}
                   </div>
                 ) : (
                   <p
-                    className="text-[var(--libido-text)]/90 leading-relaxed break-words break-all whitespace-pre-wrap"
+                    className="text-[var(--libido-text)]/95 leading-relaxed break-words whitespace-pre-wrap"
                     style={{ fontSize: `${fontSize}px` }}
                   >
                     {msg.text}
                   </p>
                 )}
+
                 <div
                   className={`flex items-center gap-1 mt-1 ${
-                    msg.fromMe
-                      ? "justify-end"
-                      : "justify-start"
+                    msg.fromMe ? "justify-end" : "justify-start"
                   }`}
                 >
-                  <span className="text-[11px] text-[var(--libido-muted)] opacity-50">
+                  <span className="text-[11px] text-[var(--libido-muted)] opacity-60">
                     {msg.time}
                   </span>
-                  {msg.fromMe && (
-                    <MessageStatus status={msg.status} />
-                  )}
+                  {msg.fromMe && <MessageStatus status={msg.status} />}
                 </div>
               </div>
+
+              {!msg.fromMe && (
+                <button
+                  type="button"
+                  onClick={() => setMenuMsg(msg)}
+                  title="Apagar mensagem"
+                  aria-label="Apagar mensagem"
+                  className="p-1.5 rounded-full text-[var(--libido-muted)] opacity-50 hover:opacity-100 hover:text-red-400 hover:bg-white/5 transition-all shrink-0"
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
             </div>
-          </div>
           ))}
-        {midiaAberta && (
-          <MidiaUnica messageId={midiaAberta} onFechar={() => setMidiaAberta(null)} />
-        )}
-        {menuMsg && (
-          <div
-            className="fixed inset-0 z-[950] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
-            onClick={() => setMenuMsg(null)}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm bg-neutral-950 border border-white/10 rounded-3xl p-5 text-white shadow-2xl space-y-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <span className="w-1 h-8 rounded-full bg-red-500 shrink-0" />
-                  <div>
-                    <p className="text-[15px] font-bold leading-tight">Apagar mensagem</p>
-                    <p className="text-[11px] text-neutral-400">{"Escolha o alcance da exclus\u00e3o"}</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMenuMsg(null)}
-                  className="text-neutral-400 hover:text-white text-[18px] leading-none px-1"
-                >
-                  {"\u00d7"}
-                </button>
-              </div>
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => { const alvo = menuMsg; setMenuMsg(null); apagarParaMim(alvo.id); }}
-                  className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-left transition-all"
-                >
-                  <span className="w-1 h-6 rounded-full bg-neutral-400 shrink-0" />
-                  <span>
-                    <span className="block text-[13px] font-semibold">Apagar para mim</span>
-                    <span className="block text-[11px] text-neutral-400">{"Some apenas da sua visualiza\u00e7\u00e3o"}</span>
-                  </span>
-                </button>
-                {podeApagarParaTodos(menuMsg, userId) && (
-                  <button
-                    type="button"
-                    onClick={() => { const alvo = menuMsg; setMenuMsg(null); apagarParaTodos(alvo.id); }}
-                    className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-left transition-all"
-                  >
-                    <span className="w-1 h-6 rounded-full bg-red-500 shrink-0" />
-                    <span>
-                      <span className="block text-[13px] font-semibold text-red-300">Apagar para todos</span>
-                      <span className="block text-[11px] text-red-400/70">Remove para os dois participantes</span>
-                    </span>
-                  </button>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setMenuMsg(null)}
-                className="w-full py-2.5 text-[12px] font-semibold text-neutral-400 hover:text-white rounded-2xl hover:bg-white/5 transition-all"
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        )}
+
+          {midiaAberta && (
+            <MidiaUnica messageId={midiaAberta} onFechar={() => setMidiaAberta(null)} />
+          )}
+
           {sendingPhoto && (
             <div className="text-center text-[12px] text-[var(--libido-muted)] opacity-70 font-bold">
               Enviando foto...
             </div>
           )}
         </div>
+
         {/* CAMPO DE ENVIO */}
         <div className="flex-none flex items-center gap-2 px-2 py-2 bg-[var(--libido-bg)] border-t border-[var(--libido-border)] w-full">
           <input
@@ -868,19 +924,20 @@ status: (m.status as any) || "sent",
             }}
           />
           <button
+            type="button"
             onClick={() => fileRef.current?.click()}
             title="Enviar foto"
             className="w-10 h-10 flex items-center justify-center flex-shrink-0 text-[var(--libido-muted)] hover:text-[var(--libido-text)]"
           >
             <Camera size={20} />
           </button>
-          {/* CHAT8: botao olho 1x = a proxima foto sera de visualizacao unica */}
           <button
+            type="button"
             onClick={() => {
               pickOnceRef.current = true;
               fileRef.current?.click();
             }}
-            title="Foto de visualizacao unica (1x)"
+            title="Foto de visualização única (1x)"
             className="w-10 h-10 flex flex-col items-center justify-center flex-shrink-0 text-[var(--libido-muted)] hover:text-[var(--libido-text)]"
           >
             <Eye size={16} />
@@ -896,14 +953,181 @@ status: (m.status as any) || "sent",
               className="flex-1 bg-transparent text-[16px] text-[var(--libido-text)] focus:outline-none placeholder:text-[var(--libido-text)]/20 min-w-0"
             />
           </div>
-            <button
-              onClick={handleSend}
-              className="w-11 h-11 bg-[var(--libido-accent)] rounded-full flex items-center justify-center flex-shrink-0 text-black hover:opacity-90 shadow-lg"
-            >
-              <Send size={16} />
-            </button>
+          <button
+            type="button"
+            onClick={handleSend}
+            className="w-11 h-11 bg-[var(--libido-accent)] rounded-full flex items-center justify-center flex-shrink-0 text-black hover:opacity-90 shadow-lg"
+          >
+            <Send size={16} />
+          </button>
         </div>
-        {/* CHAT8: overlay da foto de visualizacao unica (abre 1x e some) */}
+
+        {/* MODAL APAGAR MENSAGEM */}
+        {menuMsg && (
+          <div
+            className="fixed inset-0 z-[950] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            onClick={() => setMenuMsg(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm bg-neutral-950 border border-white/10 rounded-3xl p-5 text-white shadow-2xl space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="w-1 h-8 rounded-full bg-red-500 shrink-0" />
+                  <div>
+                    <p className="text-[15px] font-bold leading-tight">Apagar mensagem</p>
+                    <p className="text-[11px] text-neutral-400">Escolha o alcance da exclusão</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMenuMsg(null)}
+                  className="text-neutral-400 hover:text-white text-[18px] leading-none px-1"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => handleConfirmarApagarMsg("mim")}
+                  className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-left transition-all"
+                >
+                  <span className="w-1 h-6 rounded-full bg-neutral-400 shrink-0" />
+                  <span>
+                    <span className="block text-[13px] font-semibold">Apagar para mim</span>
+                    <span className="block text-[11px] text-neutral-400">
+                      Some apenas da sua visualização
+                    </span>
+                  </span>
+                </button>
+                {podeApagarParaTodos(menuMsg, userId) && (
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmarApagarMsg("todos")}
+                    className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-left transition-all"
+                  >
+                    <span className="w-1 h-6 rounded-full bg-red-500 shrink-0" />
+                    <span>
+                      <span className="block text-[13px] font-semibold text-red-300">
+                        Apagar para todos
+                      </span>
+                      <span className="block text-[11px] text-red-400/70">
+                        Remove para os dois participantes
+                      </span>
+                    </span>
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setMenuMsg(null)}
+                className="w-full py-2.5 text-[12px] font-semibold text-neutral-400 hover:text-white rounded-2xl hover:bg-white/5 transition-all"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL OPCOES DA CONVERSA */}
+        {menuConversaAberto && (
+          <div
+            className="fixed inset-0 z-[950] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            onClick={() => setMenuConversaAberto(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm bg-neutral-950 border border-white/10 rounded-3xl p-5 text-white shadow-2xl space-y-2.5"
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-white/10">
+                <p className="text-sm font-bold">{activeChatContact.name}</p>
+                <button
+                  type="button"
+                  onClick={() => setMenuConversaAberto(false)}
+                  className="text-neutral-400 hover:text-white"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuConversaAberto(false);
+                  abrirPerfilContato();
+                }}
+                className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] text-left text-[13px] font-semibold"
+              >
+                <UserIcon size={16} className="text-[var(--libido-accent)]" />
+                Ver perfil completo
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAcaoConversa("limpar", activeChat)}
+                className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] text-left text-[13px] font-semibold"
+              >
+                <Trash2 size={16} className="text-neutral-300" />
+                Limpar mensagens da conversa
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAcaoConversa("apagar", activeChat)}
+                className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-red-500/10 hover:bg-red-500/20 text-red-300 text-left text-[13px] font-semibold"
+              >
+                <Trash2 size={16} className="text-red-400" />
+                Apagar conversa
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ZOOM DA FOTO DO CONTATO (ESTILO WHATSAPP) */}
+        {avatarZoomUrl && (
+          <div
+            className="fixed inset-0 z-[960] bg-black/95 backdrop-blur-md flex flex-col items-center justify-center p-5"
+            onClick={() => setAvatarZoomUrl(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm flex flex-col items-center gap-4"
+            >
+              <div className="w-full flex items-center justify-between text-white">
+                <span className="text-sm font-bold truncate">{activeChatContact.name}</span>
+                <button
+                  type="button"
+                  onClick={() => setAvatarZoomUrl(null)}
+                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
+                  aria-label="Fechar"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="w-full aspect-square rounded-3xl overflow-hidden border border-white/15 bg-black shadow-2xl">
+                <ProtectedImage
+                  currentUser={currentUser}
+                  src={avatarZoomUrl}
+                  ajuste="contain"
+                  className="w-full h-full object-contain"
+                  alt={activeChatContact.name}
+                  semMarca
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAvatarZoomUrl(null);
+                  abrirPerfilContato();
+                }}
+                className="w-full py-3 rounded-2xl bg-[var(--libido-accent)] text-black text-xs font-black uppercase tracking-wider"
+              >
+                Ver Perfil
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* OVERLAY FOTO DE VISUALIZACAO UNICA (1X) */}
         {viewOnceUrl && (
           <div
             className="fixed inset-0 z-[300] bg-black/95 flex items-center justify-center libido-lightbox"
@@ -917,17 +1141,17 @@ status: (m.status as any) || "sent",
               alt="foto"
             />
             <div className="absolute top-4 right-4 text-white/80 text-[12px] font-bold px-3 py-1.5 rounded-full bg-white/10">
-              Fechar ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢
+              Fechar ×
             </div>
           </div>
         )}
       </div>
     );
   }
+
   // TELA DE LISTA DE CONTATOS
   return (
     <div className="flex-1 flex flex-col w-full h-full min-h-0 bg-[var(--libido-bg)] text-[var(--libido-text)] overflow-hidden">
-      {/* HEADER LISTA */}
       <div className="flex-none px-5 pt-5 pb-3 w-full">
         <h1 className="text-xl font-black uppercase tracking-wider italic font-fraunces font-medium">
           Conversas
@@ -951,7 +1175,6 @@ status: (m.status as any) || "sent",
           />
         </div>
       </div>
-      {/* AREA DE LISTA CONTATOS */}
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar w-full">
         {filteredContacts.map((contact) => (
           <button
@@ -967,9 +1190,11 @@ status: (m.status as any) || "sent",
                 alt=""
                 semMarca
               />
-              {contact.online && (
-                <div className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-green-500 rounded-full border-2 border-[var(--libido-bg)]" />
-              )}
+              <div
+                className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-[var(--libido-bg)] ${
+                  contact.online ? "bg-green-500" : "bg-neutral-500"
+                }`}
+              />
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between min-w-0">
@@ -992,7 +1217,13 @@ status: (m.status as any) || "sent",
                 </span>
               </div>
               <div className="flex items-center justify-between mt-0.5 min-w-0">
-                <p className={`text-[13px] truncate flex-1 mr-2 min-w-0 ${contact.unread > 0 ? "text-[var(--libido-text)] font-bold" : "text-[var(--libido-muted)] opacity-60"}`}>
+                <p
+                  className={`text-[13px] truncate flex-1 mr-2 min-w-0 ${
+                    contact.unread > 0
+                      ? "text-[var(--libido-text)] font-bold"
+                      : "text-[var(--libido-muted)] opacity-60"
+                  }`}
+                >
                   {contact.lastMessage}
                 </p>
                 {contact.unread > 0 && (
