@@ -1,21 +1,18 @@
 import { useState, useEffect, ChangeEvent } from 'react';
 import { supabase } from '../services/supabase';
-import { getUsersByIds } from '../services/users';
+import { getUsersByIds, updateUserProfile } from '../services/users';
 import { Eye, Lock, Camera, Sparkles, Edit3, Plus, Trash2, Check, Users, Copy } from 'lucide-react';
 import { uploadPhoto } from '../services/uploadPhoto';
 import { ImageEditor } from './ImageEditor';
 import { User } from '../types';
 import { ProtectedImage } from './ProtectedImage';
 import { formatUserNumber } from '../utils/formatUserNumber';
-import { updateUserProfile } from '../services/users';
-import { calcularIdade } from '../services/idade'; // IDADE-EDIT: idade calculada pela data de nascimento
-import { createPost, excluirPostPorFoto, garantirPostDaFoto } from '../services/posts';
-import { deleteUserProfile } from '../services/users'; // GALLERY-AUTOPOST
-import { contarVisitas, listarVisitantes } from '../services/visits'; // VISITAS-REAIS
+import { calcularIdade } from '../services/idade';
+import { excluirPostPorFoto, garantirPostDaFoto } from '../services/posts';
+import { contarVisitas, listarVisitantes } from '../services/visits';
 import ExcluirConta from './ExcluirConta';
 import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
 
-// NOCOPIA-HELPER: se a bio veio como JSON do casal, extrai apenas o texto
 function extrairTextoBio(b: any): string {
   if (!b || typeof b !== 'string') return '';
   const t = b.trim();
@@ -41,8 +38,8 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
   const [uploading, setUploading] = useState(false);
   const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
   const [followersCount, setFollowersCount] = useState<number | null>(null);
-  const [visitas, setVisitas] = useState<number | null>(null); // VISITAS-REAIS
-  const [visitantes, setVisitantes] = useState<any[]>([]); // VISITAS-REAIS
+  const [visitas, setVisitas] = useState<number | null>(null);
+  const [visitantes, setVisitantes] = useState<any[]>([]);
   const [copiedId, setCopiedId] = useState(false);
 
   useEffect(() => {
@@ -63,7 +60,6 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
   const [editingImageUrl, setEditingImageUrl] = useState<string | null>(null);
   const [isEditingAvatar, setIsEditingAvatar] = useState(false);
 
-  // States do Perfil de Casal
   const [isCouple, setIsCouple] = useState(false);
   const [maleNickname, setMaleNickname] = useState('');
   const [maleAge, setMaleAge] = useState('');
@@ -79,13 +75,11 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
   const [femaleHeight, setFemaleHeight] = useState('');
   const [femaleWeight, setFemaleWeight] = useState('');
 
-  // States do Perfil Solteiro
   const [singleAge, setSingleAge] = useState('');
   const [singleGender, setSingleGender] = useState('Masculino');
   const [singleOrientation, setSingleOrientation] = useState('Bissexual');
   const [singleBiotype, setSingleBiotype] = useState('Padrão');
   const [singleHeight, setSingleHeight] = useState('');
-  // IDADE-EDIT: datas de nascimento na edicao (perfis existentes incluidos)
   const [singleBirth, setSingleBirth] = useState('');
   const [maleBirth, setMaleBirth] = useState('');
   const [femaleBirth, setFemaleBirth] = useState('');
@@ -95,7 +89,6 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
       setEditNickname(currentUser.nickname || '');
       const rawBio = currentUser.bio || '';
       const relationship = currentUser.relationship_status || 'solteiro';
-      // NOVO: le os dados do casal da coluna couple_profile (formato atual do onboarding)
       const cp: any = (currentUser as any).couple_profile || (currentUser as any).coupleProfile;
       if (cp && typeof cp === 'object' && (cp.maleNickname || cp.femaleNickname || cp.maleAge || cp.femaleAge)) {
         setIsCouple(true);
@@ -116,7 +109,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
         setEditBio(extrairTextoBio(rawBio) || (cp && typeof cp.text === 'string' ? cp.text : ''));
         return;
       }
-      
+
       try {
         const parsed = JSON.parse(rawBio);
         if (parsed && parsed.isCouple) {
@@ -140,7 +133,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
         } else {
           setupSingleData();
         }
-      } catch (e) {
+      } catch {
         setupSingleData();
       }
 
@@ -186,7 +179,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
         setFollowersCount(0);
       }
     };
-    carregar();
+    void carregar();
   }, []);
 
   useEffect(() => {
@@ -207,7 +200,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
         setFollowersList([]);
       }
     };
-    carregarLista();
+    void carregarLista();
   }, []);
 
   const handleGalleryUpload = (e: ChangeEvent<HTMLInputElement>) => {
@@ -221,7 +214,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
       }
     };
     reader.readAsDataURL(file);
-    e.target.value = ''; 
+    e.target.value = '';
   };
 
   const handleImageEdited = async (editedUrl: string) => {
@@ -233,11 +226,10 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
       const bstr = atob(arr[1]);
       let n = bstr.length;
       const u8arr = new Uint8Array(n);
-      while(n--){
+      while (n--) {
         u8arr[n] = bstr.charCodeAt(n);
       }
       const editedFile = new File([u8arr], `edited_${Date.now()}.jpg`, { type: mime });
-      
       const url = await uploadPhoto(editedFile, userId);
 
       const currentPhotos = Array.isArray(currentUser?.photos) ? currentUser.photos.filter(Boolean) : [];
@@ -245,9 +237,6 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
 
       if (isEditingAvatar) {
         await updateUserProfile(userId, { photo_url: url, photos: updatedPhotos });
-        const okFeed = await garantirPostDaFoto(userId, url, '');
-        if (!okFeed) await garantirPostDaFoto(userId, url, '');
-        alert("Foto do perfil atualizada, salva na galeria e publicada no feed!");
       } else {
         const avatarAtual = String(currentUser?.photo_url || '').trim();
         const precisaAvatar = !avatarAtual || avatarAtual.includes('photo-1534528741775');
@@ -255,18 +244,27 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
           userId,
           precisaAvatar ? { photos: updatedPhotos, photo_url: url } : { photos: updatedPhotos }
         );
-        const okFeed = await garantirPostDaFoto(userId, url, '');
-        if (!okFeed) {
-          console.error('GALLERY-AUTOPOST falhou na primeira tentativa, tentando novamente...');
-          await garantirPostDaFoto(userId, url, '');
-        }
-        alert("Foto adicionada à galeria e publicada no feed!");
       }
-      
+
+      const resFeed: any = await garantirPostDaFoto(userId, url, '');
+      const okFeed = typeof resFeed === 'boolean' ? resFeed : Boolean(resFeed?.ok);
+
       setEditingImageUrl(null);
       window.dispatchEvent(new Event('profileUpdated'));
+      window.dispatchEvent(new Event('feedUpdated'));
+
+      if (okFeed) {
+        alert(
+          isEditingAvatar
+            ? 'Foto do perfil atualizada, salva na galeria e publicada no feed!'
+            : 'Foto adicionada à galeria e publicada no feed!'
+        );
+      } else {
+        const detalhe = typeof resFeed === 'object' && resFeed?.erro ? ` (${resFeed.erro})` : '';
+        alert(`Foto salva na galeria, mas houve falha ao publicar no feed${detalhe}.`);
+      }
     } catch (err: any) {
-      alert("Erro ao salvar foto: " + err.message);
+      alert('Erro ao salvar foto: ' + err.message);
     } finally {
       setUploading(false);
     }
@@ -276,20 +274,20 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
     if (!userId) return;
     try {
       await updateUserProfile(userId, { photo_url: url });
-      alert("Sua foto de perfil foi alterada!");
+      alert('Sua foto de perfil foi alterada!');
       window.dispatchEvent(new Event('profileUpdated'));
     } catch (err: any) {
-      alert("Erro ao alterar: " + err.message);
+      alert('Erro ao alterar: ' + err.message);
     }
   };
 
   const handleDeletePhoto = async (urlToDelete: string) => {
     const currentPhotos = Array.isArray(currentUser?.photos) ? currentUser.photos.filter(Boolean) : [];
     if (currentPhotos.length <= 1) {
-      alert("É obrigatório manter pelo menos 1 foto na sua galeria. Para trocar, poste outra foto antes de excluir esta.");
+      alert('É obrigatório manter pelo menos 1 foto na sua galeria. Para trocar, poste outra foto antes de excluir esta.');
       return;
     }
-    if (!userId || !confirm("Deseja realmente excluir esta foto da sua galeria secreta?")) return;
+    if (!userId || !confirm('Deseja realmente excluir esta foto da sua galeria secreta?')) return;
     try {
       const updatedPhotos = currentPhotos.filter((url: string) => url !== urlToDelete);
       const eraAvatar = currentUser?.photo_url === urlToDelete;
@@ -298,26 +296,11 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
         eraAvatar ? { photos: updatedPhotos, photo_url: updatedPhotos[0] } : { photos: updatedPhotos }
       );
       try { await excluirPostPorFoto(userId, urlToDelete); } catch (eDelPost) { console.error(eDelPost); }
-      alert("Foto excluída!");
+      alert('Foto excluída!');
       setActivePhotoIndex(null);
       window.dispatchEvent(new Event('profileUpdated'));
     } catch (err: any) {
-      alert("Erro ao excluir: " + err.message);
-    }
-  };
-
-  const handleDeleteOwnProfile = async () => {
-    if (!userId) return;
-    if (!confirm("Tem certeza que deseja excluir seu perfil permanentemente? Esta ação não pode ser desfeita.")) return;
-    setSaving(true);
-    try {
-      await deleteUserProfile(userId);
-      alert("Perfil excluído com sucesso.");
-      if (onLogout) onLogout();
-    } catch (err: any) {
-      alert("Erro ao excluir perfil: " + err.message);
-    } finally {
-      setSaving(false);
+      alert('Erro ao excluir: ' + err.message);
     }
   };
 
@@ -328,7 +311,6 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
       setCopiedId(true);
       setTimeout(() => setCopiedId(false), 2000);
     }).catch(() => {
-      // Fallback simples
       setCopiedId(true);
       setTimeout(() => setCopiedId(false), 2000);
     });
@@ -336,31 +318,31 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
 
   const handleSaveProfile = async () => {
     if (!editNickname.trim()) {
-      alert("O apelido não pode ficar vazio.");
+      alert('O apelido não pode ficar vazio.');
       return;
     }
     const idadeSingle = calcularIdade(singleBirth);
     if (idadeSingle != null && idadeSingle < 18) {
-      alert("Você deve ter 18 anos ou mais.");
+      alert('Você deve ter 18 anos ou mais.');
       return;
     }
     const mIdadeChk = calcularIdade(maleBirth);
     const fIdadeChk = calcularIdade(femaleBirth);
     if (isCouple && ((mIdadeChk != null && mIdadeChk < 18) || (fIdadeChk != null && fIdadeChk < 18))) {
-      alert("Ambos devem ter 18 anos ou mais.");
+      alert('Ambos devem ter 18 anos ou mais.');
       return;
     }
     setSaving(true);
     try {
       let bioContent = editBio;
       let genderVal = singleGender;
-      let couplePayload: any = undefined; // IDADE-EDIT: mantem o couple_profile em sincronia com a bio
-      let ageVal = (idadeSingle != null) ? idadeSingle : (singleAge ? parseInt(singleAge) : null);
+      let couplePayload: any = undefined;
+      let ageVal = idadeSingle != null ? idadeSingle : singleAge ? parseInt(singleAge) : null;
       let relationVal = isCouple ? 'casal' : 'solteiro';
 
       if (isCouple) {
-        const mIdade = (mIdadeChk != null) ? mIdadeChk : (maleAge ? parseInt(maleAge) : null);
-        const fIdade = (fIdadeChk != null) ? fIdadeChk : (femaleAge ? parseInt(femaleAge) : null);
+        const mIdade = mIdadeChk != null ? mIdadeChk : maleAge ? parseInt(maleAge) : null;
+        const fIdade = fIdadeChk != null ? fIdadeChk : femaleAge ? parseInt(femaleAge) : null;
         const cpObj = {
           isCouple: true,
           maleNickname,
@@ -377,7 +359,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
           femaleBiotype,
           femaleHeight,
           femaleWeight,
-          text: editBio
+          text: editBio,
         };
         bioContent = JSON.stringify(cpObj);
         couplePayload = cpObj;
@@ -385,23 +367,23 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
         ageVal = mIdade != null ? mIdade : null;
       }
 
-      await updateUserProfile(userId, {
+      await updateUserProfile(userId!, {
         nickname: editNickname,
         bio: bioContent,
         relationship_status: relationVal,
         gender: genderVal,
         age: ageVal ? ageVal.toString() : undefined,
-        birth_date: ((isCouple ? maleBirth : singleBirth) || undefined), // IDADE-EDIT
-        coupleProfile: couplePayload, // IDADE-EDIT
+        birth_date: (isCouple ? maleBirth : singleBirth) || undefined,
+        coupleProfile: couplePayload,
         height: !isCouple && singleHeight ? parseInt(singleHeight) : undefined,
         biotype: !isCouple ? singleBiotype : undefined,
-        sexual_orientation: !isCouple ? singleOrientation : undefined
+        sexual_orientation: !isCouple ? singleOrientation : undefined,
       });
 
-      alert("Perfil atualizado com sucesso!");
+      alert('Perfil atualizado com sucesso!');
       window.dispatchEvent(new Event('profileUpdated'));
     } catch (err: any) {
-      alert("Erro ao salvar: " + err.message);
+      alert('Erro ao salvar: ' + err.message);
     } finally {
       setSaving(false);
       setShowEditModal(false);
@@ -409,7 +391,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
   };
 
   const nickname = currentUser?.nickname || 'Explorador';
-  const photoUrl = currentUser?.photo_url || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop";
+  const photoUrl = currentUser?.photo_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop';
   const userPhotos: string[] = currentUser?.photos || [];
 
   return (
@@ -419,15 +401,15 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
 
       <div className="flex flex-col items-center text-center mt-2 relative">
         <button onClick={onLogout} className="absolute top-0 right-0 text-[var(--libido-muted)] opacity-50 hover:text-[var(--libido-text)] text-xs font-black uppercase tracking-wider">Sair</button>
-        
+
         <div className="relative w-24 h-24 rounded-[2.2rem] p-0.5 border-2 border-[var(--libido-accent)] shadow-[0_0_25px_rgba(255,179,0,0.15)] mb-4">
-          <ProtectedImage 
-            currentUser={currentUser} 
-            src={photoUrl} 
-            alt="avatar" 
-            className="w-full h-full object-cover rounded-[2rem] border border-black transition-all duration-300" 
+          <ProtectedImage
+            currentUser={currentUser}
+            src={photoUrl}
+            alt="avatar"
+            className="w-full h-full object-cover rounded-[2rem] border border-black transition-all duration-300"
           />
-          <button 
+          <button
             disabled={uploading}
             onClick={() => document.getElementById('avatar-input')?.click()}
             className="absolute bottom-0 right-0 w-7 h-7 bg-[var(--libido-accent)] rounded-xl flex items-center justify-center border border-black hover:opacity-90 active:scale-95 shadow-md disabled:opacity-55"
@@ -435,7 +417,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
           >
             <Camera size={12} className="text-black" />
           </button>
-</div>
+        </div>
 
         <div className="flex items-center gap-1.5 justify-center flex-wrap">
           <h2 className="text-lg font-black uppercase tracking-widest text-[var(--libido-text)] italic font-fraunces font-medium flex items-center gap-1.5 justify-center">
@@ -462,8 +444,8 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
             </button>
           ) : null}
         </div>
-        
-        <button 
+
+        <button
           onClick={() => setShowEditModal(true)}
           className="flex items-center gap-1.5 mt-2.5 px-4 py-1.5 bg-white/5 border border-[var(--libido-border)] hover:bg-white/10 rounded-xl text-[10px] font-black uppercase tracking-widest text-[var(--libido-muted)] opacity-80 hover:text-[var(--libido-text)] transition-all shadow-[0_4px_15px_rgba(0,0,0,0.4)]"
         >
@@ -471,7 +453,9 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
           Configurar Perfil
         </button>
 
-        <span className="text-[11px] font-black tracking-widest text-[var(--libido-muted)] opacity-50 uppercase mt-3">Status: {isPremium ? 'Membro Premium' : 'Membro Grátis'}</span>
+        <span className="text-[11px] font-black tracking-widest text-[var(--libido-muted)] opacity-50 uppercase mt-3">
+          Status: {isPremium ? 'Membro Premium' : 'Membro Grátis'}
+        </span>
       </div>
 
       <div className="h-[1px] bg-white/5 my-6"></div>
@@ -526,7 +510,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
           <p className="text-[10px] font-black text-[var(--libido-muted)] opacity-50 uppercase tracking-wider">Visitas</p>
           <p className="text-sm font-black text-[var(--libido-text)] mt-1 flex items-center justify-center gap-1.5">
             <Eye size={12} className="text-[var(--libido-accent)]" />
-            {visitas !== null ? visitas : "..."}
+            {visitas !== null ? visitas : '...'}
           </p>
         </div>
         <div className="bg-[var(--libido-surface-2)]/60 border border-[var(--libido-border)] p-3.5 rounded-2xl">
@@ -535,7 +519,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
         </div>
         <div className="bg-[var(--libido-surface-2)]/60 border border-[var(--libido-border)] p-3.5 rounded-2xl">
           <p className="text-[10px] font-black text-[var(--libido-muted)] opacity-50 uppercase tracking-wider">Seguidores</p>
-          <p className="text-sm font-black text-[var(--libido-text)] mt-1">{followersCount !== null ? followersCount : "..."}</p>
+          <p className="text-sm font-black text-[var(--libido-text)] mt-1">{followersCount !== null ? followersCount : '...'}</p>
         </div>
       </div>
 
@@ -545,14 +529,18 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
           <div className="space-y-2.5">
             {visitantes.slice(0, 10).map((v: any) => (
               <div key={v.id || v.user_id} className="flex items-center gap-3">
-                <ProtectedImage 
-                  currentUser={currentUser} 
-                  src={v.photo_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop'} 
-                  className="w-9 h-9 rounded-full object-cover border border-[var(--libido-border)]" 
+                <ProtectedImage
+                  currentUser={currentUser}
+                  src={v.photo_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop'}
+                  className="w-9 h-9 rounded-full object-cover border border-[var(--libido-border)]"
                 />
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-black text-[var(--libido-text)] truncate">{v.nickname || 'Usuário'}</p>
-                  {isUserOnline(v) ? <p className="text-[11px] text-green-400 font-bold">Online agora</p> : <p className="text-[11px] text-[var(--libido-muted)] opacity-60 font-bold">{formatarTempoOffline(v)}</p>}
+                  {isUserOnline(v) ? (
+                    <p className="text-[11px] text-green-400 font-bold">Online agora</p>
+                  ) : (
+                    <p className="text-[11px] text-[var(--libido-muted)] opacity-60 font-bold">{formatarTempoOffline(v)}</p>
+                  )}
                 </div>
               </div>
             ))}
@@ -566,21 +554,25 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
           <div className="space-y-2.5">
             {followersList.map((f: any) => (
               <div key={f.id || f.user_id} className="flex items-center gap-3">
-                <ProtectedImage 
-                  currentUser={currentUser} 
-                  src={f.photo_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop'} 
-                  className="w-9 h-9 rounded-full object-cover border border-[var(--libido-border)]" 
+                <ProtectedImage
+                  currentUser={currentUser}
+                  src={f.photo_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop'}
+                  className="w-9 h-9 rounded-full object-cover border border-[var(--libido-border)]"
                 />
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-black text-[var(--libido-text)] truncate">{f.nickname || 'Usuário'}</p>
-                  {isUserOnline(f) ? <p className="text-[11px] text-green-400 font-bold">Online agora</p> : <p className="text-[11px] text-[var(--libido-muted)] opacity-60 font-bold">{formatarTempoOffline(f)}</p>}
+                  {isUserOnline(f) ? (
+                    <p className="text-[11px] text-green-400 font-bold">Online agora</p>
+                  ) : (
+                    <p className="text-[11px] text-[var(--libido-muted)] opacity-60 font-bold">{formatarTempoOffline(f)}</p>
+                  )}
                 </div>
               </div>
             ))}
           </div>
         </div>
       )}
-      
+
       <div className="bg-[var(--libido-surface-2)]/60 border border-[var(--libido-border)] p-4 rounded-2xl mb-6 text-left">
         <p className="text-[10px] font-black text-[var(--libido-muted)] opacity-50 uppercase tracking-wider mb-1.5">Sobre Nós / Bio</p>
         <p className="text-xs text-[var(--libido-muted)] opacity-90 font-medium leading-relaxed">{editBio || 'Sem biografia cadastrada...'}</p>
@@ -589,7 +581,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
       <div className="space-y-3">
         <div className="flex justify-between items-center mb-1">
           <h3 className="text-xs font-black uppercase tracking-widest text-[var(--libido-muted)] opacity-70">Galeria Secreta ({userPhotos.length})</h3>
-          <button 
+          <button
             onClick={() => document.getElementById('gallery-input')?.click()}
             className="flex items-center gap-1 text-[11px] font-bold text-[var(--libido-accent)] tracking-widest uppercase hover:underline"
           >
@@ -597,9 +589,9 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
             Postar Foto
           </button>
         </div>
-        
+
         {userPhotos.length === 0 ? (
-          <div 
+          <div
             onClick={() => document.getElementById('gallery-input')?.click()}
             className="w-full aspect-[3/1] border border-dashed border-[var(--libido-border)] rounded-2xl flex flex-col items-center justify-center cursor-pointer hover:bg-white/[0.02] transition-colors"
           >
@@ -610,12 +602,12 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
           <div className="grid grid-cols-3 gap-2 relative">
             {userPhotos.map((imgUrl, idx) => (
               <div key={idx} className="aspect-square rounded-xl overflow-hidden border border-[var(--libido-border)] bg-black/40 relative shadow-md">
-                <ProtectedImage 
-                  currentUser={currentUser} 
-                  src={imgUrl} 
-                  alt="gallery" 
-                  onClick={() => setActivePhotoIndex(idx)} 
-                  className={`w-full h-full object-cover transition-transform duration-300 cursor-pointer hover:scale-105 ${!isPremium && idx > 0 ? "blur-md pointer-events-none" : ""}`} 
+                <ProtectedImage
+                  currentUser={currentUser}
+                  src={imgUrl}
+                  alt="gallery"
+                  onClick={() => setActivePhotoIndex(idx)}
+                  className={`w-full h-full object-cover transition-transform duration-300 cursor-pointer hover:scale-105 ${!isPremium && idx > 0 ? 'blur-md pointer-events-none' : ''}`}
                 />
                 {!isPremium && idx > 0 && (
                   <div className="absolute inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center">
@@ -638,7 +630,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
           >
             ✕
           </button>
-          
+
           <div
             className="relative touch-none select-none max-w-full flex items-center justify-center"
             onPointerDown={(e) => { e.currentTarget.dataset.sx = String(e.clientX); e.currentTarget.dataset.sy = String(e.clientY); }}
@@ -666,22 +658,22 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
               src={userPhotos[activePhotoIndex]}
               alt="Foto ampliada"
               className="block mx-auto max-w-full max-h-[65vh] w-auto h-auto object-contain rounded-2xl border border-[var(--libido-border)] shadow-2xl mb-8 transition-opacity duration-200"
-              style={{ objectFit: "contain" }}
+              style={{ objectFit: 'contain' }}
             />
             <div className="absolute top-2 left-1/2 -translate-x-1/2 bg-black/70 border border-white/10 text-white text-[10px] font-black px-3 py-1 rounded-full pointer-events-none shadow-md">
               {(activePhotoIndex ?? 0) + 1} / {userPhotos.length}
             </div>
           </div>
-          
+
           <div className="flex gap-4 w-full max-w-xs">
-            <button 
+            <button
               onClick={() => handleSetAsAvatar(userPhotos[activePhotoIndex])}
               className="flex-1 py-3 bg-[var(--libido-accent)] hover:bg-[#e6a200] text-black text-[11px] font-black uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-1 shadow-lg active:scale-95"
             >
               <Check size={12} />
               Usar como Perfil
             </button>
-            <button 
+            <button
               onClick={() => handleDeletePhoto(userPhotos[activePhotoIndex])}
               className="flex-1 py-3 bg-red-600/25 border border-red-500/20 hover:bg-red-600/40 text-red-400 text-[11px] font-black uppercase tracking-widest rounded-xl transition-all flex items-center justify-center gap-1 active:scale-95"
             >
@@ -697,7 +689,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
           <div className="bg-[var(--libido-surface-2)] border border-[var(--libido-border)] rounded-[2rem] p-6 max-w-sm w-full relative animate-in fade-in duration-200 shadow-2xl max-h-[90vh] overflow-y-auto no-scrollbar">
             <button onClick={() => setShowEditModal(false)} className="absolute top-4 right-4 text-[var(--libido-muted)] opacity-60 hover:text-[var(--libido-text)] transition-colors">✕</button>
             <h3 className="text-base font-black text-[var(--libido-accent)] mb-4 uppercase tracking-widest italic font-fraunces font-medium">Configurações do Perfil</h3>
-            
+
             <div className="space-y-3.5 text-left">
               <div>
                 <label className="text-[10px] font-black uppercase text-[var(--libido-muted)] opacity-50 tracking-widest">Tipo de Perfil</label>
@@ -709,10 +701,10 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
 
               <div>
                 <label className="text-[10px] font-black uppercase text-[var(--libido-muted)] opacity-50 tracking-widest">Apelido do Perfil</label>
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   value={editNickname}
-                  onChange={e => setEditNickname(e.target.value)}
+                  onChange={(e) => setEditNickname(e.target.value)}
                   className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-xl px-4 py-2.5 text-xs text-[var(--libido-text)] focus:outline-none focus:border-[var(--libido-accent)]"
                 />
               </div>
@@ -722,20 +714,20 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
                   <div className="bg-black/25 p-3 rounded-xl border border-[var(--libido-border)] space-y-2">
                     <p className="text-[10px] font-black text-[var(--libido-accent)] tracking-widest uppercase mb-1">Parceiro (Ele)</p>
                     <div className="grid grid-cols-2 gap-2">
-                      <input type="text" placeholder="Apelido" value={maleNickname} onChange={e => setMaleNickname(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]"/>
-                      <input type="date" value={maleBirth} onChange={e => setMaleBirth(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]"/>
+                      <input type="text" placeholder="Apelido" value={maleNickname} onChange={(e) => setMaleNickname(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]" />
+                      <input type="date" value={maleBirth} onChange={(e) => setMaleBirth(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]" />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <input type="text" placeholder="Altura (cm)" value={maleHeight} onChange={e => setMaleHeight(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]"/>
-                      <input type="text" placeholder="Peso (kg)" value={maleWeight} onChange={e => setMaleWeight(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]"/>
+                      <input type="text" placeholder="Altura (cm)" value={maleHeight} onChange={(e) => setMaleHeight(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]" />
+                      <input type="text" placeholder="Peso (kg)" value={maleWeight} onChange={(e) => setMaleWeight(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]" />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <select value={maleOrientation} onChange={e => setMaleOrientation(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none">
+                      <select value={maleOrientation} onChange={(e) => setMaleOrientation(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none">
                         <option value="Heterossexual">Heterossexual</option>
                         <option value="Bissexual">Bissexual</option>
                         <option value="Homossexual">Homossexual</option>
                       </select>
-                      <select value={maleBiotype} onChange={e => setMaleBiotype(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none">
+                      <select value={maleBiotype} onChange={(e) => setMaleBiotype(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none">
                         <option value="Padrão">Biotipo: Padrão</option>
                         <option value="Atlético">Atlético</option>
                         <option value="Fortinho">Fortinho</option>
@@ -747,20 +739,20 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
                   <div className="bg-black/25 p-3 rounded-xl border border-[var(--libido-border)] space-y-2">
                     <p className="text-[10px] font-black text-[var(--libido-accent)] tracking-widest uppercase mb-1">Parceira (Ela)</p>
                     <div className="grid grid-cols-2 gap-2">
-                      <input type="text" placeholder="Apelido" value={femaleNickname} onChange={e => setFemaleNickname(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]"/>
-                      <input type="date" value={femaleBirth} onChange={e => setFemaleBirth(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]"/>
+                      <input type="text" placeholder="Apelido" value={femaleNickname} onChange={(e) => setFemaleNickname(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]" />
+                      <input type="date" value={femaleBirth} onChange={(e) => setFemaleBirth(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]" />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <input type="text" placeholder="Altura (cm)" value={femaleHeight} onChange={e => setFemaleHeight(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]"/>
-                      <input type="text" placeholder="Peso (kg)" value={femaleWeight} onChange={e => setFemaleWeight(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]"/>
+                      <input type="text" placeholder="Altura (cm)" value={femaleHeight} onChange={(e) => setFemaleHeight(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]" />
+                      <input type="text" placeholder="Peso (kg)" value={femaleWeight} onChange={(e) => setFemaleWeight(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[var(--libido-accent)] text-[var(--libido-text)]" />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <select value={femaleOrientation} onChange={e => setFemaleOrientation(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none">
+                      <select value={femaleOrientation} onChange={(e) => setFemaleOrientation(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none">
                         <option value="Bissexual">Bissexual</option>
                         <option value="Heterossexual">Heterossexual</option>
                         <option value="Homossexual">Homossexual</option>
                       </select>
-                      <select value={femaleBiotype} onChange={e => setFemaleBiotype(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none">
+                      <select value={femaleBiotype} onChange={(e) => setFemaleBiotype(e.target.value)} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none">
                         <option value="Padrão">Biotipo: Padrão</option>
                         <option value="Magro">Magro</option>
                         <option value="Atlético">Atlético</option>
@@ -775,11 +767,11 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="text-[10px] text-[var(--libido-muted)] opacity-60 font-bold uppercase">Data de nascimento</label>
-                      <input type="date" value={singleBirth} onChange={e => setSingleBirth(e.target.value)} className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-text)] focus:outline-none mt-1"/>
+                      <input type="date" value={singleBirth} onChange={(e) => setSingleBirth(e.target.value)} className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-text)] focus:outline-none mt-1" />
                     </div>
                     <div>
                       <label className="text-[10px] text-[var(--libido-muted)] opacity-60 font-bold uppercase">Gênero</label>
-                      <select value={singleGender} onChange={e => setSingleGender(e.target.value)} className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none mt-1">
+                      <select value={singleGender} onChange={(e) => setSingleGender(e.target.value)} className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none mt-1">
                         <option value="Masculino">Homem</option>
                         <option value="Feminino">Mulher</option>
                         <option value="Outro">Outro</option>
@@ -790,14 +782,14 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="text-[10px] text-[var(--libido-muted)] opacity-60 font-bold uppercase">Altura (cm)</label>
-                      <input type="number" placeholder="Altura" value={singleHeight} onChange={e => setSingleHeight(e.target.value)} className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-text)] focus:outline-none mt-1"/>
+                      <input type="number" placeholder="Altura" value={singleHeight} onChange={(e) => setSingleHeight(e.target.value)} className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-text)] focus:outline-none mt-1" />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="text-[10px] text-[var(--libido-muted)] opacity-60 font-bold uppercase">Orientação</label>
-                      <select value={singleOrientation} onChange={e => setSingleOrientation(e.target.value)} className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none mt-1">
+                      <select value={singleOrientation} onChange={(e) => setSingleOrientation(e.target.value)} className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none mt-1">
                         <option value="Bissexual">Bissexual</option>
                         <option value="Heterossexual">Heterossexual</option>
                         <option value="Homossexual">Homossexual</option>
@@ -805,7 +797,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
                     </div>
                     <div>
                       <label className="text-[10px] text-[var(--libido-muted)] opacity-60 font-bold uppercase">Biotipo</label>
-                      <select value={singleBiotype} onChange={e => setSingleBiotype(e.target.value)} className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none mt-1">
+                      <select value={singleBiotype} onChange={(e) => setSingleBiotype(e.target.value)} className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-lg px-3 py-2 text-xs text-[var(--libido-muted)] opacity-80 focus:outline-none mt-1">
                         <option value="Padrão">Padrão</option>
                         <option value="Atlético">Atlético</option>
                         <option value="Fortinho">Fortinho</option>
@@ -818,44 +810,26 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
 
               <div>
                 <label className="text-[10px] font-black uppercase text-[var(--libido-muted)] opacity-50 tracking-widest">Sobre Nós / Bio</label>
-                <textarea 
+                <textarea
                   value={editBio}
-                  onChange={e => setEditBio(e.target.value)}
+                  onChange={(e) => setEditBio(e.target.value)}
                   className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-xl px-4 py-2.5 text-xs text-[var(--libido-text)] focus:outline-none focus:border-[var(--libido-accent)] h-14 resize-none"
                 />
               </div>
             </div>
 
-            <button 
+            <button
               onClick={handleSaveProfile}
               disabled={saving}
               className="w-full bg-gradient-to-r from-[var(--libido-accent)] to-[var(--libido-accent-hover)] text-[var(--libido-text)] font-black py-3.5 rounded-2xl mt-6 text-xs uppercase tracking-widest hover:opacity-90 transition-opacity active:scale-95 shadow-lg shadow-[var(--libido-accent)]/10"
             >
               {saving ? 'SALVANDO...' : 'SALVAR CONFIGURAÇÕES'}
             </button>
-            <button 
-              type="button" 
-              onClick={handleDeleteOwnProfile} 
-              disabled={saving} 
-              className="w-full bg-red-600/15 border border-red-500/30 text-red-400 font-black py-3 rounded-2xl mt-3 text-[11px] uppercase tracking-widest hover:bg-red-600/25 transition-all"
-            >
-              Excluir Meu Perfil Permanentemente
-            </button>
           </div>
         </div>
       )}
 
-      {/* EXCLUIR-CONTA-DISCRETO: botao menor e discreto no rodape do perfil */}
-      <div className="mt-10 pt-4 border-t border-white/5 flex items-center justify-center pb-6">
-        <button
-          type="button"
-          onClick={handleDeleteOwnProfile}
-          disabled={saving}
-          className="px-3.5 py-1.5 rounded-full bg-white/[0.03] hover:bg-red-500/15 border border-white/10 hover:border-red-500/30 text-[10px] font-semibold uppercase tracking-wider text-[var(--libido-muted)] hover:text-red-400 transition-all"
-        >
-          {saving ? 'Excluindo...' : 'Excluir minha conta'}
-        </button>
-      </div>
+      <ExcluirConta />
 
       {editingImageUrl && (
         <ImageEditor

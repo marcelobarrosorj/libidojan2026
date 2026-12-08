@@ -6,9 +6,10 @@ import { ProtectedImage } from './ProtectedImage';
 import { PhotoGallery } from './PhotoGallery';
 import { formatUserNumber } from '../utils/formatUserNumber';
 import { isDemoId } from '../demo';
-import { updateUserProfile, deleteUserProfile } from '../services/users';
+import { getUserById, updateUserProfile, deleteUserProfile } from '../services/users';
 import { supabase } from '../services/supabase';
 import { registrarVisita } from '../services/visits';
+import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
 
 function extrairTextoBio(b: any): string {
   if (!b || typeof b !== 'string') return '';
@@ -18,8 +19,6 @@ function extrairTextoBio(b: any): string {
   }
   return b;
 }
-
-import { getUserById } from '../services/users';
 
 interface ViewProfileProps {
   currentUser?: User | null;
@@ -35,22 +34,25 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
   const [galleryViewerIndex, setGalleryViewerIndex] = useState<number | null>(null);
-  // GALERIA-HIDRATAR: busca o perfil completo quando o objeto recebido vem parcial (mapa, busca, ranking)
-  const [fotosHidratadas, setFotosHidratadas] = useState<string[] | null>(null);
+  const [perfilHidratado, setPerfilHidratado] = useState<User | null>(null);
+
   const idPerfil = (user as any)?.user_id || (user as any)?.id || null;
+
   useEffect(() => {
-    setFotosHidratadas(null);
+    setPerfilHidratado(null);
     if (!idPerfil) return;
     let vivo = true;
     getUserById(String(idPerfil))
       .then((completo: any) => {
         if (!vivo || !completo) return;
-        const fotos: string[] = Array.isArray(completo.photos) ? completo.photos.filter(Boolean).map(String) : [];
-        if (fotos.length > 0) setFotosHidratadas(fotos);
+        setPerfilHidratado(completo);
       })
       .catch(() => {});
     return () => { vivo = false; };
   }, [idPerfil]);
+
+  const perfil = perfilHidratado ? { ...user, ...perfilHidratado } : user;
+
   const [reportReason, setReportReason] = useState('');
   const [isReporting, setIsReporting] = useState(false);
   const [isFollowing, setIsFollowing] = useState(false);
@@ -59,19 +61,18 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
   const [isBlocked, setIsBlocked] = useState(false);
   const [blockBusy, setBlockBusy] = useState(false);
 
-  useEffect(() => { if (user?.user_id) void registrarVisita(user.user_id); }, [user?.user_id]);
+  useEffect(() => { if (perfil?.user_id) void registrarVisita(perfil.user_id); }, [perfil?.user_id]);
 
   useEffect(() => {
     let ativo = true;
     const carregar = async () => {
-      if (!user?.user_id) return;
+      if (!perfil?.user_id) return;
       try {
         const { data: sess } = await supabase.auth.getSession();
         const meuId = sess?.session?.user?.id;
 
-        // Usa RPC segura no servidor para contar seguidores sem expor a tabela follows inteira
         const { data: rpcCount, error: errRpcCount } = await supabase.rpc('contar_seguidores', {
-          p_user_id: user.user_id
+          p_user_id: perfil.user_id,
         });
         if (!errRpcCount && typeof rpcCount === 'number') {
           if (ativo) setFollowersCount(rpcCount);
@@ -79,7 +80,7 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
           const { count } = await supabase
             .from('follows')
             .select('*', { count: 'exact', head: true })
-            .eq('following_id', user.user_id);
+            .eq('following_id', perfil.user_id);
           if (ativo) setFollowersCount(count ?? 0);
         }
 
@@ -89,7 +90,7 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
           .from('follows')
           .select('id')
           .eq('follower_id', meuId)
-          .eq('following_id', user.user_id)
+          .eq('following_id', perfil.user_id)
           .maybeSingle();
         if (ativo) setIsFollowing(!!followRow);
 
@@ -97,28 +98,27 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
           .from('blocks')
           .select('id')
           .eq('blocker_id', meuId)
-          .eq('blocked_id', user.user_id)
+          .eq('blocked_id', perfil.user_id)
           .maybeSingle();
         if (ativo) setIsBlocked(!!blockRow);
       } catch (e) { console.error(e); }
     };
-    carregar();
+    void carregar();
     return () => { ativo = false; };
-  }, [user?.user_id]);
+  }, [perfil?.user_id]);
 
-  // ITEM 7: Escrita de follows movida para RPC no servidor com validacao anti-duplicidade, anti-self-follow e rate limit
   const alternarSeguir = async () => {
-    if (!user?.user_id || followBusy) return;
-    if (isDemoId(user.user_id)) { alert('Não é possível seguir perfis de demonstração.'); return; }
+    if (!perfil?.user_id || followBusy) return;
+    if (isDemoId(perfil.user_id)) { alert('Não é possível seguir perfis de demonstração.'); return; }
     setFollowBusy(true);
     try {
       const { data: sess } = await supabase.auth.getSession();
       const meuId = sess?.session?.user?.id;
       if (!meuId) { alert('Faça login para seguir.'); return; }
-      if (meuId === user.user_id) { alert('Você não pode seguir o próprio perfil.'); return; }
+      if (meuId === perfil.user_id) { alert('Você não pode seguir o próprio perfil.'); return; }
 
       const { data: rpcRes, error: rpcErr } = await supabase.rpc('alternar_seguir', {
-        p_target_id: user.user_id
+        p_target_id: perfil.user_id,
       });
 
       if (!rpcErr && rpcRes && typeof rpcRes === 'object') {
@@ -132,14 +132,13 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
         return;
       }
 
-      // Fallback seguro caso a RPC ainda nao tenha sido criada no banco
       if (isFollowing) {
-        const { error } = await supabase.from('follows').delete().eq('follower_id', meuId).eq('following_id', user.user_id);
+        const { error } = await supabase.from('follows').delete().eq('follower_id', meuId).eq('following_id', perfil.user_id);
         if (error) throw error;
         setIsFollowing(false);
         setFollowersCount((c) => Math.max(0, (c ?? 1) - 1));
       } else {
-        const { error } = await supabase.from('follows').insert({ follower_id: meuId, following_id: user.user_id });
+        const { error } = await supabase.from('follows').insert({ follower_id: meuId, following_id: perfil.user_id });
         if (error) throw error;
         setIsFollowing(true);
         setFollowersCount((c) => (c ?? 0) + 1);
@@ -151,19 +150,18 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
     }
   };
 
-  // ITEM 8: Bloqueio real de usuario via RPC e tabela blocks
   const alternarBloqueio = async () => {
-    if (!user?.user_id || blockBusy) return;
-    if (isDemoId(user.user_id)) { alert('Não aplicável para perfil de demonstração.'); return; }
+    if (!perfil?.user_id || blockBusy) return;
+    if (isDemoId(perfil.user_id)) { alert('Não aplicável para perfil de demonstração.'); return; }
     const confirmar = isBlocked
-      ? confirm(`Deseja desbloquear ${user.nickname || 'este perfil'}?`)
-      : confirm(`Bloquear ${user.nickname || 'este perfil'}? Vocês deixarão de se seguir e não poderão trocar mensagens.`);
+      ? confirm(`Deseja desbloquear ${perfil.nickname || 'este perfil'}?`)
+      : confirm(`Bloquear ${perfil.nickname || 'este perfil'}? Vocês deixarão de se seguir e não poderão trocar mensagens.`);
     if (!confirmar) return;
 
     setBlockBusy(true);
     try {
       const { data: rpcRes, error: rpcErr } = await supabase.rpc('alternar_bloqueio', {
-        p_target_id: user.user_id
+        p_target_id: perfil.user_id,
       });
       if (!rpcErr && rpcRes && typeof rpcRes === 'object') {
         const r = rpcRes as any;
@@ -182,10 +180,10 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
       const meuId = sess?.session?.user?.id;
       if (!meuId) return;
       if (isBlocked) {
-        await supabase.from('blocks').delete().eq('blocker_id', meuId).eq('blocked_id', user.user_id);
+        await supabase.from('blocks').delete().eq('blocker_id', meuId).eq('blocked_id', perfil.user_id);
         setIsBlocked(false);
       } else {
-        await supabase.from('blocks').insert({ blocker_id: meuId, blocked_id: user.user_id });
+        await supabase.from('blocks').insert({ blocker_id: meuId, blocked_id: perfil.user_id });
         setIsBlocked(true);
         setIsFollowing(false);
         navigate?.('radar');
@@ -197,7 +195,7 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
     }
   };
 
-  if (!user) {
+  if (!perfil) {
     return (
       <div className="flex-1 flex items-center justify-center bg-[var(--libido-bg)] text-[var(--libido-muted)] opacity-50 text-xs">
         Perfil não encontrado.
@@ -205,19 +203,24 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
     );
   }
 
-  const nickname = user.nickname || 'Usuário';
-  const photoUrl = user.photo_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop';
-  const userPhotos: string[] = (fotosHidratadas && fotosHidratadas.length > 0 ? fotosHidratadas : (user.photos && user.photos.length ? user.photos : (user.photo_url ? [user.photo_url] : []))); // GALERIA-HIDRATADA
-  const displayBio = extrairTextoBio(user.bio) || '';
-  const isOnline = user.isOnline || user.is_online || false;
+  const nickname = perfil.nickname || 'Usuário';
+  const photoUrl = perfil.photo_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop';
+  const userPhotos: string[] =
+    Array.isArray(perfil.photos) && perfil.photos.length > 0
+      ? perfil.photos.filter(Boolean).map(String)
+      : perfil.photo_url
+      ? [perfil.photo_url]
+      : [];
+  const displayBio = extrairTextoBio(perfil.bio) || '';
+  const onlineAgora = isUserOnline(perfil);
 
-  const isCouple = !!user.couple_profile;
-  const coupleData = user.couple_profile || null;
+  const isCouple = !!perfil.couple_profile;
+  const coupleData = perfil.couple_profile || null;
 
   const handleBanUser = async () => {
     try {
-      if (!user.user_id) return;
-      await updateUserProfile(user.user_id, { status: 'banned' });
+      if (!perfil.user_id) return;
+      await updateUserProfile(perfil.user_id, { status: 'banned', is_banned: true });
       alert('Usuário banido com sucesso.');
       navigate?.('feed');
     } catch (err: any) {
@@ -226,18 +229,18 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
   };
 
   const handleReport = async () => {
-    if (isDemoId(user.id || user.user_id || '')) {
-      alert("Ações de denúncia estão desabilitadas para perfis de demonstração.");
+    if (isDemoId(perfil.id || perfil.user_id || '')) {
+      alert('Ações de denúncia estão desabilitadas para perfis de demonstração.');
       setShowReportModal(false);
       return;
     }
-    if (!reportReason.trim() || !currentUser?.id || !user?.user_id) return;
+    if (!reportReason.trim() || !currentUser?.id || !perfil?.user_id) return;
     setIsReporting(true);
     try {
       await createReport({
         reporterId: currentUser.id,
-        targetUserId: user.user_id,
-        reason: reportReason
+        targetUserId: perfil.user_id,
+        reason: reportReason,
       });
       alert('Denúncia enviada com sucesso.');
       setShowReportModal(false);
@@ -250,13 +253,13 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
   };
 
   const handleDeleteUser = async () => {
-    if (currentUser?.plan !== 'owner') {
-      alert("Apenas owners podem excluir usuários.");
+    if (currentUser?.plan !== 'owner' && currentUser?.role !== 'owner') {
+      alert('Apenas owners podem excluir usuários.');
       return;
     }
     try {
-      if (!user.user_id) return;
-      await deleteUserProfile(user.user_id);
+      if (!perfil.user_id) return;
+      await deleteUserProfile(perfil.user_id);
       alert('Usuário excluído.');
       navigate?.('feed');
     } catch (err: any) {
@@ -268,15 +271,17 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
     <div className="flex-1 flex flex-col bg-[var(--libido-bg)] text-[var(--libido-text)] overflow-y-auto no-scrollbar min-h-0">
       <div className="flex items-center gap-3 px-4 py-4 border-b border-[var(--libido-border)] flex-shrink-0 bg-[var(--libido-bg)]/95 backdrop-blur-xl sticky top-0 z-10">
         <button onClick={() => navigate?.('radar')} className="text-[var(--libido-muted)] opacity-70 hover:text-[var(--libido-text)]"><ArrowLeft size={20} /></button>
-        <h2 className="text-sm font-black uppercase tracking-wider flex-1">{nickname} {user.userNumber ? <span className="text-[10px] text-[var(--libido-muted)] opacity-50 ml-1">#{formatUserNumber(user.userNumber)}</span> : null}</h2>
+        <h2 className="text-sm font-black uppercase tracking-wider flex-1">
+          {nickname} {perfil.userNumber ? <span className="text-[10px] text-[var(--libido-muted)] opacity-50 ml-1">#{formatUserNumber(perfil.userNumber)}</span> : null}
+        </h2>
         {(
-          (currentUser?.plan === 'owner') ||
-          (currentUser?.plan === 'admin' && user.plan !== 'owner' && user.plan !== 'admin') ||
-          (currentUser?.plan === 'moderator' && user.plan !== 'owner' && user.plan !== 'admin' && user.plan !== 'moderator')
+          (currentUser?.plan === 'owner' || currentUser?.role === 'owner') ||
+          (currentUser?.plan === 'admin' && perfil.plan !== 'owner' && perfil.plan !== 'admin') ||
+          (currentUser?.plan === 'moderator' && perfil.plan !== 'owner' && perfil.plan !== 'admin' && perfil.plan !== 'moderator')
         ) && (
           <div className="flex gap-2">
             <button onClick={() => setShowConfirmBan(true)} className="w-8 h-8 bg-orange-500/10 rounded-lg flex items-center justify-center hover:bg-orange-500/20"><Ban size={14} className="text-orange-400" /></button>
-            {currentUser?.plan === 'owner' && (
+            {(currentUser?.plan === 'owner' || currentUser?.role === 'owner') && (
               <button onClick={() => setShowConfirmDelete(true)} className="w-8 h-8 bg-red-500/10 rounded-lg flex items-center justify-center hover:bg-red-500/20"><Trash2 size={14} className="text-red-400" /></button>
             )}
           </div>
@@ -287,10 +292,14 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
         <div className="flex flex-col items-center text-center">
           <div className="relative w-28 h-28 rounded-full p-0.5 border-2 border-[var(--libido-accent)]/30 shadow-[0_0_30px_rgba(255,179,0,0.1)] mb-4">
             <ProtectedImage currentUser={currentUser} src={photoUrl} alt="avatar" className="w-full h-full rounded-full" />
-            <div className={`absolute bottom-1 right-1 w-4 h-4 rounded-full border-2 border-[var(--libido-bg)] ${isOnline ? 'bg-green-500' : 'bg-white/20'}`} />
+            <div className={`absolute bottom-1 right-1 w-4 h-4 rounded-full border-2 border-[var(--libido-bg)] ${onlineAgora ? 'bg-green-500' : 'bg-neutral-500'}`} />
           </div>
-          <h2 className="text-lg font-black text-[var(--libido-text)] flex items-center justify-center gap-1">{nickname} {user.userNumber ? <span className="text-[12px] text-[var(--libido-muted)] opacity-50">#{formatUserNumber(user.userNumber)}</span> : null}</h2>
-          <p className="text-[10px] text-[var(--libido-muted)] opacity-50 font-semibold mt-0.5">{isOnline ? '🟢 Online agora' : '⚪ Offline'}</p>
+          <h2 className="text-lg font-black text-[var(--libido-text)] flex items-center justify-center gap-1">
+            {nickname} {perfil.userNumber ? <span className="text-[12px] text-[var(--libido-muted)] opacity-50">#{formatUserNumber(perfil.userNumber)}</span> : null}
+          </h2>
+          <p className={`text-[11px] font-semibold mt-0.5 ${onlineAgora ? 'text-green-400' : 'text-[var(--libido-muted)] opacity-70'}`}>
+            {onlineAgora ? 'Online agora' : formatarTempoOffline(perfil)}
+          </p>
           {followersCount !== null && (
             <p className="text-[10px] text-[var(--libido-muted)] opacity-70 font-bold mt-1">{followersCount} seguidores</p>
           )}
@@ -298,7 +307,7 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
           <div className="flex flex-wrap justify-center gap-2.5 mt-4">
             {!isBlocked && (
               <button
-                onClick={() => navigate?.('chat', { user })}
+                onClick={() => navigate?.('chat', { user: perfil })}
                 className="flex items-center gap-2 bg-gradient-to-r from-[var(--libido-accent)] to-[var(--libido-accent-hover)] text-[var(--libido-text)] font-black py-3 px-5 rounded-2xl text-[10px] uppercase tracking-widest hover:opacity-90 shadow-lg shadow-[var(--libido-accent)]/15"
               >
                 <MessageCircle size={12} />
@@ -372,10 +381,10 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
           <div className="bg-[var(--libido-surface-2)]/60 border border-[var(--libido-border)] p-4 rounded-2xl">
             <p className="text-[8px] font-black text-[var(--libido-muted)] opacity-50 uppercase tracking-wider mb-2">Informações</p>
             <div className="grid grid-cols-2 gap-3 text-[10px] font-bold text-[var(--libido-muted)] opacity-70">
-              <p>Gênero: <span className="text-[var(--libido-muted)] opacity-90">{user.gender || 'n/d'}</span></p>
-              <p>Idade: <span className="text-[var(--libido-muted)] opacity-90">{user.age ? `${user.age} anos` : 'n/d'}</span></p>
-              <p>Biotipo: <span className="text-[var(--libido-muted)] opacity-90">{user.biotype || 'n/d'}</span></p>
-              <p>Altura: <span className="text-[var(--libido-muted)] opacity-90">{user.height ? `${user.height} cm` : 'n/d'}</span></p>
+              <p>Gênero: <span className="text-[var(--libido-muted)] opacity-90">{perfil.gender || 'n/d'}</span></p>
+              <p>Idade: <span className="text-[var(--libido-muted)] opacity-90">{perfil.age ? `${perfil.age} anos` : 'n/d'}</span></p>
+              <p>Biotipo: <span className="text-[var(--libido-muted)] opacity-90">{perfil.biotype || 'n/d'}</span></p>
+              <p>Altura: <span className="text-[var(--libido-muted)] opacity-90">{perfil.height ? `${perfil.height} cm` : 'n/d'}</span></p>
             </div>
           </div>
         )}
@@ -386,7 +395,7 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
             <div className="grid grid-cols-3 gap-2">
               {userPhotos.map((imgUrl: string, idx: number) => (
                 <div key={idx} className="aspect-square rounded-xl overflow-hidden border border-[var(--libido-border)] relative">
-                  <ProtectedImage currentUser={currentUser} src={imgUrl} alt="gallery" onClick={() => { if (isPremium || idx === 0) setGalleryViewerIndex(idx); }} className={`w-full h-full ${!isPremium && idx > 0 ? "blur-lg" : ""}`} />
+                  <ProtectedImage currentUser={currentUser} src={imgUrl} alt="gallery" onClick={() => { if (isPremium || idx === 0) setGalleryViewerIndex(idx); }} className={`w-full h-full ${!isPremium && idx > 0 ? 'blur-lg' : ''}`} />
                   {!isPremium && idx > 0 && (
                     <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                       <Lock size={14} className="text-[var(--libido-accent)]" />
@@ -416,7 +425,7 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
             <h3 className="text-sm font-black text-[var(--libido-text)] uppercase text-center">Denunciar Perfil</h3>
             <textarea
               value={reportReason}
-              onChange={e => setReportReason(e.target.value)}
+              onChange={(e) => setReportReason(e.target.value)}
               placeholder="Qual o motivo da denúncia?"
               className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-xl px-4 py-3 text-xs text-[var(--libido-text)] focus:outline-none focus:border-[var(--libido-accent)] h-24 resize-none"
             />
@@ -447,7 +456,7 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
           <div className="bg-[var(--libido-surface-2)] border border-[var(--libido-border)] rounded-3xl p-6 max-w-xs w-full text-center space-y-4">
             <Trash2 size={32} className="text-red-400 mx-auto" />
             <h3 className="text-sm font-black text-[var(--libido-text)] uppercase">Excluir {nickname}?</h3>
-            <p className="text-[10px] text-[var(--libido-muted)] opacity-60 font-semibold">AÇÃO IRREVERSÍVEL. Todos os dados serão removidos.</p>
+            <p className="text-[10px] text-[var(--libido-muted)] opacity-60 font-semibold">O perfil será removido e bloqueado de acesso.</p>
             <div className="flex gap-3">
               <button onClick={() => setShowConfirmDelete(false)} className="flex-1 py-3 bg-white/5 border border-[var(--libido-border)] rounded-xl text-[9px] font-black text-[var(--libido-text)] uppercase tracking-widest">Cancelar</button>
               <button onClick={handleDeleteUser} className="flex-1 py-3 bg-red-600 rounded-xl text-[9px] font-black text-[var(--libido-text)] uppercase tracking-widest">Excluir</button>

@@ -3,13 +3,13 @@ import { calcularIdade } from './idade';
 import { User } from '../types';
 import { isDemoEnabled, demoProfiles, isDemoId } from '../demo/index';
 
-const JANELA_ONLINE_MS = 10 * 60 * 1000; // 10 minutos para evitar queda entre heartbeats
+const JANELA_ONLINE_MS = 10 * 60 * 1000;
 const onlineDeVerdade = (data: any): boolean => {
   const online = data.is_online === true || data.isOnline === true;
   if (!online) return false;
   const ts = data.last_seen || data.updated_at;
   if (!ts) return true;
-  return (Date.now() - new Date(ts).getTime()) < JANELA_ONLINE_MS;
+  return Date.now() - new Date(ts).getTime() < JANELA_ONLINE_MS;
 };
 
 export const usuarioTemFotoValida = (u: any): boolean => {
@@ -24,8 +24,14 @@ export const usuarioTemFotoValida = (u: any): boolean => {
 export const mapSupabaseToUser = (data: any): User => {
   const idadeCalc = calcularIdade(data.birth_date);
   if (idadeCalc != null) data.age = idadeCalc;
-  const galeria = Array.isArray(data.photos) && data.photos.length > 0 ? data.photos : (Array.isArray(data.gallery) && data.gallery.length > 0 ? data.gallery : []);
+  const galeria =
+    Array.isArray(data.photos) && data.photos.length > 0
+      ? data.photos
+      : Array.isArray(data.gallery) && data.gallery.length > 0
+      ? data.gallery
+      : [];
   const fotoPrincipal = data.photo_url || data.avatar || (galeria.length > 0 ? galeria[0] : '');
+  const ultimoAcesso = data.last_seen || data.updated_at || null;
   return {
     ...data,
     id: data.user_id || data.id,
@@ -47,11 +53,12 @@ export const mapSupabaseToUser = (data: any): User => {
     is_banned: data.is_banned || data.isBanned || false,
     isDeleted: data.is_deleted || data.isDeleted || false,
     is_deleted: data.is_deleted || data.isDeleted || false,
-    createdAt: data.created_at ? new Date(data.created_at).getTime() : (data.createdAt || Date.now()),
+    createdAt: data.created_at ? new Date(data.created_at).getTime() : data.createdAt || Date.now(),
     followers: data.followers || 0,
     following: data.following || 0,
     isOnline: onlineDeVerdade(data),
-    updated_at: data.updated_at || data.last_seen || null,
+    last_seen: ultimoAcesso,
+    updated_at: ultimoAcesso,
     location: data.location || { x: 0, y: 0 },
     radarUsedToday: data.radar_used_today || data.radarUsedToday || 0,
     visibilityScore: data.visibility_score || data.visibilityScore || 100,
@@ -107,7 +114,7 @@ export const createUserProfile = async (user: User) => {
 
 export const getUserById = async (userId: string): Promise<User | null> => {
   if (isDemoId(userId)) {
-    return demoProfiles.find(u => u.id === userId) as unknown as User || null;
+    return (demoProfiles.find((u) => u.id === userId) as unknown as User) || null;
   }
 
   const { data, error } = await supabase
@@ -158,14 +165,10 @@ export const updateUserProfile = async (userId: string, data: Partial<User>) => 
     console.error('Error updating user profile:', error);
     throw error;
   }
-  // USER-PROFILES: escrita removida. A tabela tem apenas GRANT SELECT;
-  // o erro era descartado sem verificacao e nunca gravava nada.
 };
 
 export const getAllUsers = async (): Promise<User[]> => {
-  const { data, error } = await supabase
-    .from('user_profiles')
-    .select('*');
+  const { data, error } = await supabase.from('user_profiles').select('*');
   if (error) {
     console.error('Error fetching all users:', error);
     return isDemoEnabled ? (demoProfiles as unknown as User[]) : [];
@@ -175,10 +178,10 @@ export const getAllUsers = async (): Promise<User[]> => {
   const realUsers = comFoto.length ? comFoto : perfis;
   if (!isDemoEnabled) return realUsers;
 
-  const validDemos = (demoProfiles as unknown as User[]).filter(u => isDemoId(u.id || ''));
+  const validDemos = (demoProfiles as unknown as User[]).filter((u) => isDemoId(u.id || ''));
   const map = new Map<string, User>();
-  realUsers.forEach(u => { if (u.id) map.set(u.id, u); });
-  validDemos.forEach(u => { if (u.id && !map.has(u.id)) map.set(u.id, u); });
+  realUsers.forEach((u) => { if (u.id) map.set(u.id, u); });
+  validDemos.forEach((u) => { if (u.id && !map.has(u.id)) map.set(u.id, u); });
   return Array.from(map.values());
 };
 
@@ -197,48 +200,48 @@ export const getActiveUsersOriginal = async (currentUserId: string): Promise<Use
   const realUsers = comFoto.length ? comFoto : perfis;
   if (!isDemoEnabled) return realUsers;
 
-  const validDemos = (demoProfiles as unknown as User[]).filter(u => isDemoId(u.id || ''));
+  const validDemos = (demoProfiles as unknown as User[]).filter((u) => isDemoId(u.id || ''));
   const map = new Map<string, User>();
-  realUsers.forEach(u => { if (u.id) map.set(u.id, u); });
-  validDemos.forEach(u => { if (u.id && !map.has(u.id)) map.set(u.id, u); });
+  realUsers.forEach((u) => { if (u.id) map.set(u.id, u); });
+  validDemos.forEach((u) => { if (u.id && !map.has(u.id)) map.set(u.id, u); });
   return Array.from(map.values());
 };
 
+// Exclusao administrativa segura de TERCEIROS (nunca chama excluir_minha_conta, que usa auth.uid()).
+// Para auto-exclusao da propria conta, usar exclusivamente o componente <ExcluirConta />.
 export const deleteUserProfile = async (userId: string) => {
-  /* 
-TRAVA-EXCLUSAO
-: recusa alvo vazio ou igual a conta logada */
-  if (!
-userId
-) { throw new Error("Exclusao recusada: alvo nao informado."); }
-  try {
-    const _eu = (await supabase.auth.getUser()).data?.user?.id || "";
-    if (_eu && String(
-userId
-) === String(_eu)) { throw new Error("Exclusao recusada: o alvo e a propria conta logada."); }
-  } catch (_e: any) {
-    if (String(_e?.message || "").indexOf("propria conta") >= 0) throw _e;
+  if (!userId) {
+    throw new Error('Exclusão recusada: usuário alvo não informado.');
   }
   if (isDemoId(userId)) return;
-  try {
-    const { data: listaArquivos } = await supabase.storage.from('photos').list(userId);
-    if (listaArquivos && listaArquivos.length > 0) {
-      const caminhos = listaArquivos.map((f: any) => `${userId}/${f.name}`);
-      await supabase.storage.from('photos').remove(caminhos);
-    }
-  } catch (e) { console.error(e); }
 
-  // EXCLUIR-CONTA: a limpeza inteira acontece na RPC security definer.
-  // Os deletes anteriores eram bloqueados por RLS e falhavam em silencio.
-  const { data: rDel, error: eDel } = await (supabase as any).rpc('excluir_minha_conta');
-  if (eDel) throw eDel;
-  if (rDel && (rDel as any).ok === false) throw new Error('exclusao falhou: ' + ((rDel as any).motivo || 'desconhecido'));
+  const { data: authData } = await supabase.auth.getUser();
+  const meuId = authData?.user?.id || '';
+  if (meuId && String(userId) === String(meuId)) {
+    throw new Error('Use o botão "Excluir minha conta" no rodapé do seu perfil para excluir a própria conta.');
+  }
+
+  const { error } = await supabase
+    .from('users')
+    .update({
+      is_deleted: true,
+      status: 'deleted',
+      deleted_at: new Date().toISOString(),
+    })
+    .eq('user_id', userId);
+
+  if (error) {
+    console.error('Erro ao excluir usuário alvo:', error);
+    throw error;
+  }
 };
 
 export const getUsersByIds = async (userIds: string[]): Promise<User[]> => {
   if (!userIds.length) return [];
-  const realIds = userIds.filter(id => !isDemoId(id));
-  const demoUsers = isDemoEnabled ? (demoProfiles as unknown as User[]).filter(u => userIds.includes(u.id!) && isDemoId(u.id!)) : [];
+  const realIds = userIds.filter((id) => !isDemoId(id));
+  const demoUsers = isDemoEnabled
+    ? (demoProfiles as unknown as User[]).filter((u) => userIds.includes(u.id!) && isDemoId(u.id!))
+    : [];
   if (!realIds.length) return demoUsers;
 
   const { data, error } = await supabase
@@ -254,8 +257,8 @@ export const getUsersByIds = async (userIds: string[]): Promise<User[]> => {
   const realUsers = comFoto.length ? comFoto : perfis;
 
   const map = new Map<string, User>();
-  realUsers.forEach(u => { if (u.id) map.set(u.id, u); });
-  demoUsers.forEach(u => { if (u.id && !map.has(u.id)) map.set(u.id, u); });
+  realUsers.forEach((u) => { if (u.id) map.set(u.id, u); });
+  demoUsers.forEach((u) => { if (u.id && !map.has(u.id)) map.set(u.id, u); });
   return Array.from(map.values());
 };
 
@@ -263,11 +266,11 @@ export async function getActiveUsers(...args: any[]): Promise<any> {
   const res: any = await (getActiveUsersOriginal as any)(...args);
   const comIdade = (u: any) => {
     const ic = calcularIdade(u.birth_date);
-    return (ic !== null && ic !== undefined) ? { ...u, age: ic } : u;
+    return ic !== null && ic !== undefined ? { ...u, age: ic } : u;
   };
   const filtrar = (lista: any[]) => lista.filter((u: any) => usuarioTemFotoValida(u)).map((u: any) => comIdade(u));
-  if (Array.isArray(res)) { return filtrar(res); }
-  if (res && Array.isArray(res.data)) { return { ...res, data: filtrar(res.data) }; }
-  if (res && Array.isArray(res.users)) { return { ...res, users: filtrar(res.users) }; }
+  if (Array.isArray(res)) return filtrar(res);
+  if (res && Array.isArray(res.data)) return { ...res, data: filtrar(res.data) };
+  if (res && Array.isArray(res.users)) return { ...res, users: filtrar(res.users) };
   return res;
 }
