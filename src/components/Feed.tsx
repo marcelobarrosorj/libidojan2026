@@ -35,7 +35,7 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
   const [users, setUsers] = useState<User[]>([]);
   const [likes, setLikes] = useState<Record<string, number>>({});
   const [curtidos, setCurtidos] = useState<Record<string, boolean>>({});
-  const [limit, setLimit] = useState(15);
+  const [limit, setLimit] = useState(50);
   const [novoTexto, setNovoTexto] = useState('');
   const [novoArquivo, setNovoArquivo] = useState<File | null>(null);
   const [publicando, setPublicando] = useState(false);
@@ -208,8 +208,16 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
     <div className="flex-1 flex flex-col p-5 bg-[var(--libido-bg)] text-[var(--libido-text)] overflow-y-auto no-scrollbar min-h-0">
       <div className="flex flex-col mb-6 mt-2">
         <div className="text-[var(--libido-accent)] text-[10px] font-bold tracking-[0.2em] uppercase mb-1">Boa noite</div>
-        <div className="flex justify-between items-center">
+        <div className="flex justify-between items-center gap-2">
           <h1 className="text-3xl font-fraunces font-medium text-[var(--libido-text)]">Descobrir</h1>
+          <button
+            type="button"
+            onClick={() => navigate?.('search', { onlyOnline: true })}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-green-500/15 border border-green-500/40 text-green-300 text-[10px] font-black uppercase tracking-wider hover:bg-green-500/25 active:scale-95 transition-all shrink-0"
+          >
+            <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
+            Quem está online
+          </button>
         </div>
       </div>
 
@@ -265,9 +273,9 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
         </div>
       </div>
 
-      {/* Stories list */}
+      {/* Stories list (um por usuario ativo) */}
       <div className="flex gap-4 overflow-x-auto pb-4 no-scrollbar shrink-0">
-        {posts.slice(0, 5).map((f) => {
+        {posts.filter((p, i, arr) => arr.findIndex((x) => x.userId === p.userId) === i).slice(0, 12).map((f) => {
           const author = users.find((u) => u.user_id === f.userId || u.id === f.userId);
           return (
             <div
@@ -489,10 +497,10 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
 
         {posts.length > limit && (
           <button
-            onClick={() => setLimit((l) => l + 15)}
+            onClick={() => setLimit((l) => l + 50)}
             className="w-full py-4 text-xs font-bold text-[var(--libido-muted)] opacity-70 bg-white/5 rounded-2xl hover:bg-white/10"
           >
-            Carregar Mais
+            Carregar Mais ({posts.length - limit} restantes)
           </button>
         )}
       </div>
