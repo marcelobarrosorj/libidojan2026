@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type MouseEvent } from 'react';
-import { Heart, MessageSquare, Lock, Star, ImagePlus, Trash2 } from 'lucide-react';
+import { Heart, MessageSquare, Lock, Star, ImagePlus, Trash2, MapPin } from 'lucide-react';
 import {
   getFeedPosts,
   toggleCurtida,
@@ -17,6 +17,7 @@ import { ProtectedImage } from './ProtectedImage';
 import { formatUserNumber } from '../utils/formatUserNumber';
 import { isDemoEnabled, isDemoId } from '../demo';
 import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
+import { formatarCidadeBairro } from '../services/localizacao';
 
 interface FeedProps {
   currentUser?: User | null;
@@ -48,20 +49,17 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
 
   useEffect(() => {
     const unsubscribe = getFeedPosts(async (fetchedPosts) => {
-      const corteMs = Date.now() - JANELA_24H_MS;
-      const validos24h = fetchedPosts.filter((p) => (p.createdAt || 0) >= corteMs);
-
       setPosts((prev) => {
         const chave = (p: any) => (p.userId || '') + '|' + (p.image || '') + '|' + (p.text || '');
-        const reais = new Set(validos24h.map(chave));
+        const reais = new Set(fetchedPosts.map(chave));
         const pendentes = prev.filter(
-          (p: any) => String(p.id).startsWith('local-') && (p.createdAt || 0) >= corteMs && !reais.has(chave(p))
+          (p: any) => String(p.id).startsWith('local-') && !reais.has(chave(p))
         );
-        return [...pendentes, ...validos24h];
+        return [...pendentes, ...fetchedPosts];
       });
 
       const uniqueUserIds = new Set<string>();
-      validos24h.forEach((p) => {
+      fetchedPosts.forEach((p) => {
         if (p.userId) uniqueUserIds.add(p.userId);
       });
       if (uniqueUserIds.size > 0) {
@@ -318,7 +316,7 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
       <div className="space-y-6">
         {postsVisiveis.length === 0 && !isDemoEnabled && (
           <div className="text-center py-10 px-4 bg-white/5 rounded-2xl border border-[var(--libido-border)]">
-            <p className="text-[var(--libido-muted)] opacity-80 text-sm">Ainda não há publicações nas últimas 24h.</p>
+            <p className="text-[var(--libido-muted)] opacity-80 text-sm">Ainda não há publicações no feed.</p>
             <p className="text-[var(--libido-text)] font-semibold mt-2 text-sm">Seja a primeira pessoa a compartilhar algo.</p>
           </div>
         )}
@@ -363,14 +361,17 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
                     <h3 className="text-xs font-black uppercase text-[var(--libido-text)] tracking-widest flex items-center">
                       {(post as any).nickname || author?.nickname || author?.name || 'User'}
                       {author?.userNumber ? <span className="text-[9px] opacity-50 ml-1">#{formatUserNumber(author.userNumber)}</span> : null}
-                      {author && ((author as any).createdAt || 0) >= Date.now() - 604800000 && (
+                      {author && typeof (author as any).createdAt === 'number' && (author as any).createdAt > 0 && (author as any).createdAt >= Date.now() - 604800000 && (
                         <span className="text-[8px] font-black uppercase tracking-wider bg-[var(--libido-accent)]/20 text-[var(--libido-accent)] px-1.5 py-0.5 rounded-full ml-1">
                           NOVO
                         </span>
                       )}
                     </h3>
-                    <span className="text-[9px] text-[var(--libido-muted)] font-semibold">
-                      {author ? formatarTempoOffline(author) : 'Membro'}
+                    <span className="text-[9px] text-[var(--libido-muted)] font-semibold flex items-center gap-1 flex-wrap">
+                      <span>{author ? formatarTempoOffline(author) : 'Membro'}</span>
+                      {author && formatarCidadeBairro(author) && (
+                        <span className="inline-flex items-center gap-0.5">• <MapPin size={9} className="text-[var(--libido-accent)]" /> {formatarCidadeBairro(author)}</span>
+                      )}
                     </span>
                   </div>
                 </div>

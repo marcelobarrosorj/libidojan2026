@@ -1,5 +1,4 @@
 export interface CoupleProfileData {
-  // Campos reais Supabase
   maleNickname?: string;
   maleAge?: number | string;
   maleOrientation?: string;
@@ -10,8 +9,6 @@ export interface CoupleProfileData {
   femaleOrientation?: string;
   femaleBiotype?: string;
   femaleHeight?: number | string;
-  
-  // Campos legados temporários
   maleName?: string;
   maleCharacteristics?: string;
   femaleName?: string;
@@ -20,28 +17,18 @@ export interface CoupleProfileData {
 
 export interface CoupleProfile {
   coupleName: string;
-  maleProfile: {
-    nickname: string;
-    age: number;
-    characteristics?: string;
-  };
-  femaleProfile: {
-    nickname: string;
-    age: number;
-    characteristics?: string;
-  };
+  maleProfile: { nickname: string; age: number; characteristics?: string };
+  femaleProfile: { nickname: string; age: number; characteristics?: string };
   sharedPhotos?: string[];
 }
 
 export interface User {
   userNumber?: number;
   user_number?: number;
-  
-  // Campos reais Supabase
-  user_id?: string;    
+  user_id?: string;
   nickname?: string;
   age?: string;
-  birth_date?: string; // IDADE-EDIT: data de nascimento - idade calculada automaticamente
+  birth_date?: string;
   gender?: string;
   relationship_status?: string;
   bio?: string;
@@ -55,8 +42,14 @@ export interface User {
   plan?: string;
   role?: string;
   couple_profile?: CoupleProfileData | any;
-  
-  // Campos legados temporários
+  city?: string;
+  neighborhood?: string;
+  state?: string;
+  lat?: number;
+  lon?: number;
+  last_seen?: string | null;
+  updated_at?: string | null;
+  created_at?: string | null;
   id?: string;
   name?: string;
   username?: string;
@@ -75,7 +68,6 @@ export interface User {
   radarUsedToday?: number;
   lastRadarReset?: number;
   visibilityScore?: number;
-  
   isBanned?: boolean;
   isDeleted?: boolean;
   is_banned?: boolean;

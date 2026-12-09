@@ -1,48 +1,53 @@
-const JANELA_ONLINE_MS = 10 * 60 * 1000;
+const JANELA_ONLINE_MS = 5 * 60 * 1000;
 
-function extrairTimestampMs(u: any): number | null {
-  if (!u) return null;
-  const raw =
-    u.last_seen ??
-    u.lastSeen ??
-    u.last_active ??
-    u.online_at ??
-    u.updated_at ??
-    u.updatedAt ??
-    null;
-  if (!raw) return null;
-  const ms = typeof raw === 'number' ? raw : new Date(raw).getTime();
+export function parseTimestampUtcMs(raw: any): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? raw : null;
+  let s = String(raw).trim();
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/.test(s) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+    s = s.replace(' ', 'T') + 'Z';
+  }
+  const ms = new Date(s).getTime();
   return Number.isNaN(ms) ? null : ms;
+}
+
+function extrairLastSeenMs(u: any): number | null {
+  if (!u) return null;
+  const raw = u.last_seen ?? u.lastSeen ?? u.last_active ?? u.online_at ?? u.updated_at ?? u.updatedAt ?? null;
+  return parseTimestampUtcMs(raw);
 }
 
 export function isUserOnline(u: any): boolean {
   if (!u) return false;
-  if (u.is_online === false || u.isOnline === false || u.online === false) {
-    return false;
-  }
-  const ms = extrairTimestampMs(u);
-  if (ms !== null) {
-    return Date.now() - ms <= JANELA_ONLINE_MS;
-  }
-  return u.is_online === true || u.isOnline === true || u.online === true;
+  if (u.is_online === false || u.isOnline === false || u.online === false) return false;
+  const temFlagTrue = u.is_online === true || u.isOnline === true || u.online === true;
+  if (!temFlagTrue) return false;
+  const ms = extrairLastSeenMs(u);
+  if (ms === null) return false;
+  const diff = Date.now() - ms;
+  return diff >= -60000 && diff <= JANELA_ONLINE_MS;
 }
 
 export function formatarTempoOffline(u: any): string {
   if (isUserOnline(u)) return 'Online agora';
-  const ms = extrairTimestampMs(u);
+  const ms = extrairLastSeenMs(u);
   if (ms === null) return 'Offline';
-
   const diffMs = Math.max(0, Date.now() - ms);
   const minutos = Math.floor(diffMs / 60000);
   const horas = Math.floor(diffMs / 3600000);
   const dias = Math.floor(diffMs / 86400000);
-
-  if (horas < 1) {
-    const m = Math.max(1, minutos);
-    return `último login há ${m} min`;
-  }
-  if (horas < 24) {
-    return horas === 1 ? 'último login há 1 hora' : `último login há ${horas} horas`;
-  }
+  if (horas < 1) return `último login há ${Math.max(1, minutos)} min`;
+  if (horas < 24) return horas === 1 ? 'último login há 1 hora' : `último login há ${horas} horas`;
   return dias === 1 ? 'há 1 dia' : `há ${dias} dias`;
+}
+
+const MESES_PT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+export function formatarUsuarioDesde(u: any): string {
+  const raw = typeof u === 'number' || typeof u === 'string' ? u : u?.created_at ?? u?.createdAt ?? null;
+  const ms = parseTimestampUtcMs(raw);
+  if (!ms) return 'Membro da comunidade';
+  const d = new Date(ms);
+  return `Usuário desde ${MESES_PT[d.getMonth()] || ''} de ${d.getFullYear()}`;
 }

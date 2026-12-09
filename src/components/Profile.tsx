@@ -1,7 +1,7 @@
 import { useState, useEffect, ChangeEvent } from 'react';
 import { supabase } from '../services/supabase';
 import { getUsersByIds, updateUserProfile } from '../services/users';
-import { Eye, Lock, Camera, Sparkles, Edit3, Plus, Trash2, Check, Users, Copy } from 'lucide-react';
+import { Eye, Lock, Camera, Sparkles, Edit3, Plus, Trash2, Check, Users, Copy, MapPin } from 'lucide-react';
 import { uploadPhoto } from '../services/uploadPhoto';
 import { ImageEditor } from './ImageEditor';
 import { User } from '../types';
@@ -12,6 +12,7 @@ import { excluirPostPorFoto, garantirPostDaFoto } from '../services/posts';
 import { contarVisitas, listarVisitantes } from '../services/visits';
 import ExcluirConta from './ExcluirConta';
 import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
+import { detectarLocalizacaoAtual, formatarCidadeBairro } from '../services/localizacao';
 
 function extrairTextoBio(b: any): string {
   if (!b || typeof b !== 'string') return '';
@@ -35,6 +36,10 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
   const [showEditModal, setShowEditModal] = useState(false);
   const [editNickname, setEditNickname] = useState('');
   const [editBio, setEditBio] = useState('');
+  const [editCity, setEditCity] = useState('');
+  const [editNeighborhood, setEditNeighborhood] = useState('');
+  const [editState, setEditState] = useState('');
+  const [detectandoLocal, setDetectandoLocal] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
   const [followersCount, setFollowersCount] = useState<number | null>(null);
@@ -87,6 +92,9 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
   useEffect(() => {
     if (currentUser) {
       setEditNickname(currentUser.nickname || '');
+      setEditCity(currentUser.city || '');
+      setEditNeighborhood(currentUser.neighborhood || '');
+      setEditState(currentUser.state || '');
       const rawBio = currentUser.bio || '';
       const relationship = currentUser.relationship_status || 'solteiro';
       const cp: any = (currentUser as any).couple_profile || (currentUser as any).coupleProfile;
@@ -369,6 +377,9 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
 
       await updateUserProfile(userId!, {
         nickname: editNickname,
+        city: editCity.trim() || undefined,
+        neighborhood: editNeighborhood.trim() || undefined,
+        state: editState.trim().toUpperCase() || undefined,
         bio: bioContent,
         relationship_status: relationVal,
         gender: genderVal,
@@ -444,6 +455,35 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
             </button>
           ) : null}
         </div>
+
+        {formatarCidadeBairro(currentUser) ? (
+          <div className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-[var(--libido-muted)]">
+            <MapPin size={12} className="text-[var(--libido-accent)] shrink-0" />
+            <span>{formatarCidadeBairro(currentUser)}</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={detectandoLocal}
+            onClick={async () => {
+              setDetectandoLocal(true);
+              try {
+                const end = await detectarLocalizacaoAtual();
+                if (end && userId) {
+                  setEditCity(end.city || '');
+                  setEditNeighborhood(end.neighborhood || '');
+                  setEditState(end.state || '');
+                  await updateUserProfile(userId, { city: end.city || undefined, neighborhood: end.neighborhood || undefined, state: end.state || undefined });
+                  window.dispatchEvent(new Event('profileUpdated'));
+                }
+              } finally { setDetectandoLocal(false); }
+            }}
+            className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--libido-accent)] hover:underline disabled:opacity-50"
+          >
+            <MapPin size={12} />
+            {detectandoLocal ? 'Detectando cidade e bairro...' : 'Adicionar cidade e bairro'}
+          </button>
+        )}
 
         <button
           onClick={() => setShowEditModal(true)}
@@ -807,6 +847,35 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
                   </div>
                 </div>
               )}
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] font-black uppercase text-[var(--libido-muted)] opacity-50 tracking-widest">Cidade e Bairro</label>
+                  <button
+                    type="button"
+                    disabled={detectandoLocal}
+                    onClick={async () => {
+                      setDetectandoLocal(true);
+                      try {
+                        const end = await detectarLocalizacaoAtual();
+                        if (end) {
+                          if (end.city) setEditCity(end.city);
+                          if (end.neighborhood) setEditNeighborhood(end.neighborhood);
+                          if (end.state) setEditState(end.state);
+                        }
+                      } finally { setDetectandoLocal(false); }
+                    }}
+                    className="text-[10px] font-bold uppercase text-[var(--libido-accent)] hover:underline disabled:opacity-50"
+                  >
+                    {detectandoLocal ? 'Detectando...' : 'Detectar'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <input type="text" placeholder="Cidade" value={editCity} onChange={(e) => setEditCity(e.target.value)} className="col-span-2 bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-xl px-3 py-2 text-xs text-[var(--libido-text)] focus:outline-none focus:border-[var(--libido-accent)]" />
+                  <input type="text" placeholder="UF" maxLength={2} value={editState} onChange={(e) => setEditState(e.target.value.toUpperCase())} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-xl px-3 py-2 text-xs text-[var(--libido-text)] uppercase focus:outline-none focus:border-[var(--libido-accent)]" />
+                </div>
+                <input type="text" placeholder="Bairro" value={editNeighborhood} onChange={(e) => setEditNeighborhood(e.target.value)} className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-xl px-3 py-2 text-xs text-[var(--libido-text)] focus:outline-none focus:border-[var(--libido-accent)]" />
+              </div>
 
               <div>
                 <label className="text-[10px] font-black uppercase text-[var(--libido-muted)] opacity-50 tracking-widest">Sobre Nós / Bio</label>

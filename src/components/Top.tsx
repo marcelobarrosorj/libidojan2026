@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
-import { Trophy, Crown, Sparkles } from 'lucide-react';
+import { Trophy, Crown, Sparkles, MapPin } from 'lucide-react';
 import { getAllUsers as getAllUsersRaw } from '../services/users';
 import { supabase } from '../services/supabase';
 import { User } from '../types';
 import { ProtectedImage } from './ProtectedImage';
+import { formatarUsuarioDesde } from '../utils/presenceText';
+import { formatarCidadeBairro } from '../services/localizacao';
 
 async function getAllUsers(): Promise<any[]> {
   const todos = await getAllUsersRaw();
@@ -25,10 +27,7 @@ async function contarSeguidoresPorUsuario(): Promise<Record<string, number>> {
       }
       return mapa;
     }
-  } catch (e) {
-    console.error('RANKING-RPC erro:', e);
-  }
-
+  } catch (e) { console.error('RANKING-RPC erro:', e); }
   try {
     const { data, error } = await supabase.from('follows').select('following_id');
     if (!error && Array.isArray(data)) {
@@ -37,9 +36,7 @@ async function contarSeguidoresPorUsuario(): Promise<Record<string, number>> {
         if (id) mapa[id] = (mapa[id] || 0) + 1;
       }
     }
-  } catch (e2) {
-    console.error('RANKING-FOLLOWS fallback erro:', e2);
-  }
+  } catch (e2) { console.error('RANKING-FOLLOWS fallback erro:', e2); }
   return mapa;
 }
 
@@ -62,10 +59,7 @@ export function Top({ isPremium, onShowPremiumModal, userId, navigate }: TopProp
         const uid = String(u.user_id || u.id || '');
         const seguidoresBanco = mapaFollows[uid] ?? 0;
         const seguidoresCampo = typeof u.followers === 'number' ? u.followers : 0;
-        return {
-          ...u,
-          followersCountReal: Math.max(seguidoresBanco, seguidoresCampo),
-        };
+        return { ...u, followersCountReal: Math.max(seguidoresBanco, seguidoresCampo) };
       });
       setUsers(enriquecidos);
       if (userId) {
@@ -80,11 +74,14 @@ export function Top({ isPremium, onShowPremiumModal, userId, navigate }: TopProp
     .sort(
       (a: any, b: any) =>
         (b.followersCountReal || 0) - (a.followersCountReal || 0) ||
-        (new Date(a.createdAt || 0).getTime() || 0) - (new Date(b.createdAt || 0).getTime() || 0)
+        (Number(a.createdAt || Number.MAX_SAFE_INTEGER) - Number(b.createdAt || Number.MAX_SAFE_INTEGER))
     );
 
   const seteDiasAtras = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const novatos = topRanked.filter((u: any) => (u.createdAt || 0) >= seteDiasAtras).slice(0, 5);
+  const novatos = topRanked
+    .filter((u: any) => typeof u.createdAt === 'number' && u.createdAt > 0 && u.createdAt >= seteDiasAtras)
+    .sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, 5);
 
   const handleProfileClick = (targetId: string) => {
     if (!isPremium && currentUser && targetId !== (currentUser.user_id || currentUser.id)) {
@@ -106,30 +103,19 @@ export function Top({ isPremium, onShowPremiumModal, userId, navigate }: TopProp
       </div>
 
       {novatos.length > 0 && (
-        <div className="px-4 mb-3">
+        <div className="px-4 mb-4">
           <h3 className="text-xs font-black uppercase tracking-widest text-[var(--libido-accent)] mb-2 flex items-center gap-1.5">
-            <Sparkles size={14} /> Novatos (últimos 7 dias)
+            <Sparkles size={14} /> Novos na comunidade (últimos 7 dias)
           </h3>
           <div className="flex flex-col gap-2">
             {novatos.map((u: any) => (
-              <div
-                key={u.user_id || u.id}
-                className="flex items-center gap-3 bg-[var(--libido-surface)] border border-[var(--libido-accent)]/40 rounded-2xl p-2.5 cursor-pointer"
-                onClick={() => handleProfileClick(u.user_id || u.id)}
-              >
-                <ProtectedImage
-                  currentUser={currentUser}
-                  src={u.photo_url || DEFAULT_AVATAR}
-                  className="w-10 h-10 rounded-full border border-[var(--libido-border)]"
-                  alt="avatar"
-                />
+              <div key={u.user_id || u.id} className="flex items-center gap-3 bg-[var(--libido-surface)] border border-[var(--libido-accent)]/40 rounded-2xl p-2.5 cursor-pointer" onClick={() => handleProfileClick(u.user_id || u.id)}>
+                <ProtectedImage currentUser={currentUser} src={u.photo_url || DEFAULT_AVATAR} className="w-10 h-10 rounded-full border border-[var(--libido-border)]" alt="avatar" />
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-[var(--libido-text)] text-[13px] truncate">{u.nickname || u.name || 'User'}</p>
-                  <p className="text-[var(--libido-muted)] text-[10px]">Novo por aqui</p>
+                  <p className="text-[var(--libido-muted)] text-[10px] truncate">{formatarUsuarioDesde(u)}</p>
                 </div>
-                <span className="text-[9px] font-black uppercase tracking-wider bg-[var(--libido-accent)]/20 text-[var(--libido-accent)] px-2 py-0.5 rounded-full">
-                  Novo
-                </span>
+                <span className="text-[9px] font-black uppercase tracking-wider bg-[var(--libido-accent)]/20 text-[var(--libido-accent)] px-2 py-0.5 rounded-full">Novo</span>
               </div>
             ))}
           </div>
@@ -139,64 +125,36 @@ export function Top({ isPremium, onShowPremiumModal, userId, navigate }: TopProp
       <div className="flex flex-col gap-3 px-4">
         {topRanked.map((user: any, idx: number) => {
           const bgClass =
-            idx === 0
-              ? 'bg-gradient-to-r from-[var(--libido-accent)]/20 to-[var(--libido-surface)]'
-              : idx === 1
-              ? 'bg-gradient-to-r from-gray-300/20 to-[var(--libido-surface)]'
-              : idx === 2
-              ? 'bg-gradient-to-r from-amber-700/20 to-[var(--libido-surface)]'
-              : 'bg-[var(--libido-surface)]';
+            idx === 0 ? 'bg-gradient-to-r from-[var(--libido-accent)]/20 to-[var(--libido-surface)]'
+            : idx === 1 ? 'bg-gradient-to-r from-gray-300/20 to-[var(--libido-surface)]'
+            : idx === 2 ? 'bg-gradient-to-r from-amber-700/20 to-[var(--libido-surface)]'
+            : 'bg-[var(--libido-surface)]';
           const id = user.user_id || user.id || `temp-${idx}`;
+          const localTexto = formatarCidadeBairro(user);
 
           return (
-            <div
-              key={id}
-              className={`flex items-center gap-4 ${bgClass} border border-[var(--libido-border)] rounded-2xl p-3 relative cursor-pointer hover:border-[var(--libido-border)] transition-colors`}
-              onClick={() => handleProfileClick(id)}
-            >
+            <div key={id} className={`flex items-center gap-4 ${bgClass} border border-[var(--libido-border)] rounded-2xl p-3 relative cursor-pointer hover:border-[var(--libido-border)] transition-colors`} onClick={() => handleProfileClick(id)}>
               <div className="absolute left-0 top-1/2 -translate-y-1/2 -ml-2">
-                <div
-                  className={`w-6 h-6 flex items-center justify-center rounded-full border-2 border-[#0b0b0b] font-black text-[12px] ${
-                    idx === 0
-                      ? 'bg-gradient-to-r from-[var(--libido-accent)] to-[var(--libido-accent-hover)] text-[var(--libido-text)] shadow-[0_0_10px_rgba(255,179,0,0.5)]'
-                      : idx === 1
-                      ? 'bg-gray-300 text-black'
-                      : idx === 2
-                      ? 'bg-amber-700 text-[var(--libido-text)]'
-                      : 'bg-[var(--libido-border)] text-[var(--libido-muted)]'
-                  }`}
-                >
+                <div className={`w-6 h-6 flex items-center justify-center rounded-full border-2 border-[#0b0b0b] font-black text-[12px] ${idx === 0 ? 'bg-gradient-to-r from-[var(--libido-accent)] to-[var(--libido-accent-hover)] text-[var(--libido-text)] shadow-[0_0_10px_rgba(255,179,0,0.5)]' : idx === 1 ? 'bg-gray-300 text-black' : idx === 2 ? 'bg-amber-700 text-[var(--libido-text)]' : 'bg-[var(--libido-border)] text-[var(--libido-muted)]'}`}>
                   #{idx + 1}
                 </div>
               </div>
-
               <div className="relative pl-4 shrink-0">
-                <ProtectedImage
-                  currentUser={currentUser}
-                  src={user.photo_url || DEFAULT_AVATAR}
-                  className="w-14 h-14 rounded-full border-[2px] border-[var(--libido-border)]"
-                  alt="avatar"
-                />
-                {idx === 0 && (
-                  <Crown
-                    className="absolute -top-3 -right-1 text-[var(--libido-accent)] drop-shadow-[0_0_5px_rgba(255,179,0,0.8)]"
-                    fill="var(--libido-accent)"
-                    size={20}
-                  />
+                <ProtectedImage currentUser={currentUser} src={user.photo_url || DEFAULT_AVATAR} className="w-14 h-14 rounded-full border-[2px] border-[var(--libido-border)]" alt="avatar" />
+                {idx === 0 && <Crown className="absolute -top-3 -right-1 text-[var(--libido-accent)] drop-shadow-[0_0_5px_rgba(255,179,0,0.8)]" fill="var(--libido-accent)" size={20} />}
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="font-bold text-[var(--libido-text)] text-[15px] truncate flex items-center gap-1.5">{user.nickname || user.name || 'User'}</h3>
+                <p className="text-[var(--libido-muted)] text-[11px] truncate">{formatarUsuarioDesde(user)}</p>
+                {localTexto && (
+                  <p className="text-[var(--libido-muted)] opacity-75 text-[10px] truncate flex items-center gap-1 mt-0.5">
+                    <MapPin size={10} className="text-[var(--libido-accent)] shrink-0" />
+                    {localTexto}
+                  </p>
                 )}
               </div>
-
-              <div className="flex-1 min-w-0">
-                <h3 className="font-bold text-[var(--libido-text)] text-[15px] truncate flex items-center gap-1.5">
-                  {user.nickname || user.name || 'User'}
-                </h3>
-                <p className="text-[var(--libido-muted)] text-[12px] truncate">@{user.username || user.nickname || 'user'}</p>
-              </div>
-
               <div className="shrink-0 text-right pr-2">
-                <p className="text-[var(--libido-accent)] font-bold text-[14px] flex items-center justify-end gap-1">
-                  {user.followersCountReal ?? 0}
-                </p>
+                <p className="text-[var(--libido-accent)] font-bold text-[14px] flex items-center justify-end gap-1">{user.followersCountReal ?? 0}</p>
                 <p className="text-[#666] text-[10px] font-medium tracking-wide uppercase">Seguidores</p>
               </div>
             </div>

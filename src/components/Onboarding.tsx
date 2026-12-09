@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { calcularIdade } from '../services/idade'; // IDADE-AUTOMATICA
-import { Sparkles } from 'lucide-react';
+import { Sparkles, MapPin } from 'lucide-react';
+import { detectarLocalizacaoAtual } from '../services/localizacao';
 import { supabase } from '../services/supabase';
 import { uploadPhoto } from '../services/uploadPhoto';
 import { createPost, garantirPostDaFoto } from '../services/posts'; // FOTO-CADASTRO
@@ -37,6 +38,13 @@ export function Onboarding({ userId, onComplete }: OnboardingProps) {
   const [relationshipStatus, setRelationshipStatus] = useState<'casal' | 'solteiro' | ''>(() => { try { const vRs = (JSON.parse(localStorage.getItem('libido_rascunho_' + userId) || '{}')).relationshipStatus; return vRs === 'casal' || vRs === 'solteiro' ? vRs : ''; } catch (eR_rs) { return ''; } });
   const [nickname, setNickname] = useState<string>(() => { try { return (JSON.parse(localStorage.getItem('libido_rascunho_' + userId) || '{}'))['nickname'] || ''; } catch (eR_nickname) { return ''; } });
   const [bio, setBio] = useState<string>(() => { try { return (JSON.parse(localStorage.getItem('libido_rascunho_' + userId) || '{}'))['bio'] || ''; } catch (eR_bio) { return ''; } });
+  const [city, setCity] = useState<string>(() => { try { return (JSON.parse(localStorage.getItem('libido_rascunho_' + userId) || '{}'))['city'] || ''; } catch { return ''; } });
+  const [neighborhood, setNeighborhood] = useState<string>(() => { try { return (JSON.parse(localStorage.getItem('libido_rascunho_' + userId) || '{}'))['neighborhood'] || ''; } catch { return ''; } });
+  const [stateUf, setStateUf] = useState<string>(() => { try { return (JSON.parse(localStorage.getItem('libido_rascunho_' + userId) || '{}'))['stateUf'] || ''; } catch { return ''; } });
+  const [geoCoords, setGeoCoords] = useState<{ lat?: number; lon?: number }>({});
+  const [detectandoLocal, setDetectandoLocal] = useState(false);
+  const detectarLocal = async () => { setDetectandoLocal(true); try { const end = await detectarLocalizacaoAtual(); if (end) { if (end.city) setCity(end.city); if (end.neighborhood) setNeighborhood(end.neighborhood); if (end.state) setStateUf(end.state); if (typeof end.lat === 'number' && typeof end.lon === 'number') setGeoCoords({ lat: end.lat, lon: end.lon }); } } finally { setDetectandoLocal(false); } };
+  useEffect(() => { if (!city && !neighborhood) void detectarLocal(); }, []);
   const [photoUrl, setPhotoUrl] = useState('');
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState('');
@@ -147,7 +155,12 @@ export function Onboarding({ userId, onComplete }: OnboardingProps) {
         age: (calcularIdade(singleAge) ?? calcularIdade(maleAge) ?? null), birth_date: ((singleAge || maleAge) || null), // CASAL-DATA
         gender: relationshipStatus === 'solteiro' ? singleGender : 'Casal',
         relationship_status: relationshipStatus,
-        bio: bio, // Enviando apenas o texto puro (sem JSON.stringify)
+        bio: bio,
+        city: city.trim() || null,
+        neighborhood: neighborhood.trim() || null,
+        state: stateUf.trim().toUpperCase() || null,
+        lat: geoCoords.lat ?? null,
+        lon: geoCoords.lon ?? null,
         photo_url: finalPhotoUrl || photoUrl || undefined,
           photos: finalPhotoUrl ? [finalPhotoUrl] : [], // FOTO-CADASTRO: foto do cadastro vai para a galeria
         height: relationshipStatus === 'solteiro' && singleHeight ? parseInt(singleHeight) : null,
@@ -182,7 +195,7 @@ export function Onboarding({ userId, onComplete }: OnboardingProps) {
       if (finalPhotoUrl) {
         // FOTO-CADASTRO-SYNC: garante gravacao de photo_url e photos mesmo se a RPC ignorar photos
         try {
-          await updateUserProfile(userId, { photo_url: finalPhotoUrl, photos: [finalPhotoUrl] });
+          await updateUserProfile(userId, { photo_url: finalPhotoUrl, photos: [finalPhotoUrl], city: city.trim() || undefined, neighborhood: neighborhood.trim() || undefined, state: stateUf.trim().toUpperCase() || undefined });
         } catch (eU) {
           console.error('ONBOARDING-PROFILE-PHOTO-SYNC falhou', eU);
         }
@@ -245,6 +258,23 @@ export function Onboarding({ userId, onComplete }: OnboardingProps) {
               onChange={e => setNickname(e.target.value)}
               className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-2xl px-4 py-3.5 text-xs text-[var(--libido-text)] mt-1.5 focus:outline-none focus:border-[var(--libido-accent)]"
             />
+          </div>
+
+          <div className="bg-[var(--libido-surface-2)]/50 p-4 rounded-2xl border border-[var(--libido-border)] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[10px] font-black tracking-[0.15em] uppercase text-[var(--libido-accent)] flex items-center gap-1.5">
+                <MapPin size={12} /> Cidade e Bairro
+              </label>
+              <button type="button" onClick={detectarLocal} disabled={detectandoLocal} className="text-[10px] font-bold uppercase tracking-wider text-[var(--libido-accent)] hover:underline disabled:opacity-50">
+                {detectandoLocal ? 'Detectando...' : 'Detectar agora'}
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <input type="text" placeholder="Cidade" value={city} onChange={e => setCity(e.target.value)} className="col-span-2 bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-xl px-3 py-2.5 text-xs text-[var(--libido-text)] focus:outline-none focus:border-[var(--libido-accent)]" />
+              <input type="text" placeholder="UF" maxLength={2} value={stateUf} onChange={e => setStateUf(e.target.value.toUpperCase())} className="bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-xl px-3 py-2.5 text-xs text-[var(--libido-text)] uppercase focus:outline-none focus:border-[var(--libido-accent)]" />
+            </div>
+            <input type="text" placeholder="Bairro" value={neighborhood} onChange={e => setNeighborhood(e.target.value)} className="w-full bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-xl px-3 py-2.5 text-xs text-[var(--libido-text)] focus:outline-none focus:border-[var(--libido-accent)]" />
+            <p className="text-[10px] text-[var(--libido-muted)] opacity-70">Mostramos apenas cidade e bairro no perfil, nunca seu endereço exato.</p>
           </div>
 
           {relationshipStatus === 'solteiro' && (

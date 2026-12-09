@@ -1,6 +1,6 @@
 import { createReport } from '../services/admin';
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Ban, Trash2, Lock, Users, Flag, MessageCircle, ShieldOff } from 'lucide-react';
+import { ArrowLeft, Ban, Trash2, Lock, Users, Flag, MessageCircle, ShieldOff, MapPin } from 'lucide-react';
 import { User } from '../types';
 import { ProtectedImage } from './ProtectedImage';
 import { PhotoGallery } from './PhotoGallery';
@@ -9,7 +9,8 @@ import { isDemoId } from '../demo';
 import { getUserById, updateUserProfile, deleteUserProfile } from '../services/users';
 import { supabase } from '../services/supabase';
 import { registrarVisita } from '../services/visits';
-import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
+import { isUserOnline, formatarTempoOffline, formatarUsuarioDesde } from '../utils/presenceText';
+import { formatarCidadeBairro } from '../services/localizacao';
 
 function extrairTextoBio(b: any): string {
   if (!b || typeof b !== 'string') return '';
@@ -299,6 +300,15 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
           </h2>
           <p className={`text-[11px] font-semibold mt-0.5 ${onlineAgora ? 'text-green-400' : 'text-[var(--libido-muted)] opacity-70'}`}>
             {onlineAgora ? 'Online agora' : formatarTempoOffline(perfil)}
+          </p>
+          {formatarCidadeBairro(perfil) && (
+            <p className="text-[11px] font-semibold text-[var(--libido-muted)] mt-1 inline-flex items-center justify-center gap-1">
+              <MapPin size={12} className="text-[var(--libido-accent)] shrink-0" />
+              <span>{formatarCidadeBairro(perfil)}</span>
+            </p>
+          )}
+          <p className="text-[10px] text-[var(--libido-muted)] opacity-60 mt-0.5">
+            {formatarUsuarioDesde(perfil)}
           </p>
           {followersCount !== null && (
             <p className="text-[10px] text-[var(--libido-muted)] opacity-70 font-bold mt-1">{followersCount} seguidores</p>

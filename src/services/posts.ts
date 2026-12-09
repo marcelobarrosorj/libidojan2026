@@ -35,12 +35,11 @@ export const getFeedPosts = (callback: (posts: Post[]) => void) => {
 
   const fetchPosts = async () => {
     try {
-      const limite24hIso = new Date(Date.now() - JANELA_24H_MS).toISOString();
       const { data, error } = await supabase
         .from('posts')
         .select('*')
-        .gte('created_at', limite24hIso)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(500);
       if (error) throw error;
       if (!isSubscribed || !data) return;
 
@@ -64,12 +63,10 @@ export const getFeedPosts = (callback: (posts: Post[]) => void) => {
 
       if (!isSubscribed) return;
 
-      const corteMs = Date.now() - JANELA_24H_MS;
       const vistos = new Set<string>();
       const finalPosts: any[] = [];
       for (const p of data.map(mapSupabaseToPost)) {
         if (vistos.has(p.id)) continue;
-        if (p.createdAt < corteMs) continue;
         if (!usuariosComFoto.has(p.userId)) continue;
         vistos.add(p.id);
         finalPosts.push({ ...p, avatar: mapaAvatar[p.userId] || '' });
@@ -257,13 +254,11 @@ export async function garantirPostDaFoto(
   }
 
   try {
-    const limite24hIso = new Date(Date.now() - JANELA_24H_MS).toISOString();
     const { data: existentes, error: errCheck } = await supabase
       .from('posts')
       .select('id')
       .eq('user_id', uid)
       .eq('image', img)
-      .gte('created_at', limite24hIso)
       .limit(1);
 
     if (!errCheck && Array.isArray(existentes) && existentes.length > 0) {

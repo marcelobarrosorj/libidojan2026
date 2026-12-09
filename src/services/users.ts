@@ -2,15 +2,9 @@ import { supabase } from './supabase';
 import { calcularIdade } from './idade';
 import { User } from '../types';
 import { isDemoEnabled, demoProfiles, isDemoId } from '../demo/index';
+import { isUserOnline, parseTimestampUtcMs } from '../utils/presenceText';
 
-const JANELA_ONLINE_MS = 10 * 60 * 1000;
-const onlineDeVerdade = (data: any): boolean => {
-  const online = data.is_online === true || data.isOnline === true;
-  if (!online) return false;
-  const ts = data.last_seen || data.updated_at;
-  if (!ts) return true;
-  return Date.now() - new Date(ts).getTime() < JANELA_ONLINE_MS;
-};
+const onlineDeVerdade = (data: any): boolean => isUserOnline(data);
 
 export const usuarioTemFotoValida = (u: any): boolean => {
   if (!u) return false;
@@ -49,14 +43,19 @@ export const mapSupabaseToUser = (data: any): User => {
     photos: galeria,
     photo_url: fotoPrincipal,
     relationship_status: data.relationship_status || data.relationshipStatus,
+    city: data.city || '',
+    neighborhood: data.neighborhood || '',
+    state: data.state || '',
     isBanned: data.is_banned || data.isBanned || false,
     is_banned: data.is_banned || data.isBanned || false,
     isDeleted: data.is_deleted || data.isDeleted || false,
     is_deleted: data.is_deleted || data.isDeleted || false,
-    createdAt: data.created_at ? new Date(data.created_at).getTime() : data.createdAt || Date.now(),
+    created_at: data.created_at || null,
+    createdAt: parseTimestampUtcMs(data.created_at ?? data.createdAt) ?? undefined,
     followers: data.followers || 0,
     following: data.following || 0,
     isOnline: onlineDeVerdade(data),
+    is_online: onlineDeVerdade(data),
     last_seen: ultimoAcesso,
     updated_at: ultimoAcesso,
     location: data.location || { x: 0, y: 0 },
