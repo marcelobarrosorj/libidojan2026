@@ -1,8 +1,9 @@
-import { isUserOnline, formatarTempoOffline } from '../utils/presenceText'; // MAP-ONLINE-DOT
+import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
+import { formatarCidadeBairro } from '../services/localizacao';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { X } from 'lucide-react';
+import { X, Globe, Crosshair, MapPin } from 'lucide-react';
 import { User } from '../types';
 import { ProtectedImage } from './ProtectedImage';
 import { supabase } from '../services/supabase';
@@ -31,7 +32,7 @@ function formatarDistancia(metros: number): string {
     return `~${passo} m`;
   }
   const km = Math.round((metros / 1000) * 10) / 10;
-  return `~${km.toFixed(1).replace('.', ',')} km`;
+  return km >= 100 ? `~${Math.round(km)} km` : `~${km.toFixed(1).replace('.', ',')} km`;
 }
 
 function jitterPorId(id: string): { dLat: number; dLon: number } {
@@ -52,14 +53,12 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
   const meuPontoRef = useRef<{ lat: number; lon: number } | null>(null);
   const [tick, setTick] = useState(0);
   const [meuPonto, setMeuPonto] = useState<{ lat: number; lon: number } | null>(null);
-  const [selecionado, setSelecionado] = useState<{ user: User; dist: number } | null>(null);
+  const [selecionado, setSelecionado] = useState<{ user: User; dist: number | null } | null>(null);
 
-  // CENTRO-VOLTA: mantem a posicao atual acessivel dentro do observer
   useEffect(() => {
     meuPontoRef.current = meuPonto;
   }, [meuPonto]);
 
-  // 1) Posicao do usuario: GPS do navegador primeiro, banco como fallback
   useEffect(() => {
     let ativo = true;
     const usarBanco = () => {
@@ -83,12 +82,12 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
       watchIdGPS = navigator.geolocation.watchPosition(
         (pos) => {
           if (ativo) setMeuPonto({ lat: pos.coords.latitude, lon: pos.coords.longitude });
-          if (ativo && Date.now() - ultimaSalva > 30000) {
+          if (ativo && Date.now() - ultimaSalva > 30000 && userId) {
             ultimaSalva = Date.now();
             (supabase as any).from('users')
               .update({ lat: pos.coords.latitude, lon: pos.coords.longitude })
               .eq('user_id', userId)
-              .then(({ error }) => { if (error) console.error('SALVA-COORD falhou', error); });
+              .then(({ error }: any) => { if (error) console.error('SALVA-COORD falhou', error); });
           }
         },
         () => usarBanco(),
@@ -105,7 +104,6 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
     };
   }, [currentUser, userId]);
 
-  // 2) Cria o mapa escuro (Leaflet + Esri Dark Gray)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -115,7 +113,11 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
       if (map) return;
       if (el.clientWidth === 0 || el.clientHeight === 0) return;
       try {
-        map = L.map(el, { center: (meuPontoRef.current ? [meuPontoRef.current.lat, meuPontoRef.current.lon] : [0, 0]), zoom: (meuPontoRef.current ? 14 : 2), zoomControl: false });
+        map = L.map(el, {
+          center: meuPontoRef.current ? [meuPontoRef.current.lat, meuPontoRef.current.lon] : [-15.79, -47.88],
+          zoom: meuPontoRef.current ? 11 : 4,
+          zoomControl: false
+        });
         L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
           attribution: '&copy; Esri',
           subdomains: 'abcd',
@@ -149,78 +151,97 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
     };
   }, []);
 
-  // 3) Centraliza UMA vez por montagem
+  const coordsPinos = useMemo(() => {
+    return users
+      .map((u: any) => {
+        const lat = u?.lat != null ? Number(u.lat) : (u?.last_lat != null ? Number(u.last_lat) : null);
+        const lon = u?.lon != null ? Number(u.lon) : (u?.last_lng != null ? Number(u.last_lng) : null);
+        if (lat === null || lon === null || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+        if (lat === 0 && lon === 0) return null;
+        const j = jitterPorId(String(u.id || u.user_id || ''));
+        return { u: u as User, lat: lat + j.dLat, lon: lon + j.dLon };
+      })
+      .filter(Boolean) as { u: User; lat: number; lon: number }[];
+  }, [users]);
+
+  const enquadrarTodos = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    const pontos: [number, number][] = coordsPinos.map((p) => [p.lat, p.lon]);
+    if (meuPonto) pontos.push([meuPonto.lat, meuPonto.lon]);
+    if (pontos.length === 0) return;
+    if (pontos.length === 1) {
+      map.setView(pontos[0], 12);
+    } else {
+      map.fitBounds(L.latLngBounds(pontos), { padding: [45, 45], maxZoom: 13 });
+    }
+    setTick((t) => t + 1);
+  };
+
+  const centralizarEmMim = () => {
+    const map = mapRef.current;
+    if (!map || !meuPonto) return;
+    map.setView([meuPonto.lat, meuPonto.lon], 13);
+    setTick((t) => t + 1);
+  };
+
   useEffect(() => {
-    if (mapRef.current && meuPonto && !jaCentrouRef.current) {
-      mapRef.current.setView([meuPonto.lat, meuPonto.lon], 14);
+    if (mapRef.current && !jaCentrouRef.current && (coordsPinos.length > 0 || meuPonto)) {
+      if (coordsPinos.length > 0) {
+        enquadrarTodos();
+      } else if (meuPonto) {
+        mapRef.current.setView([meuPonto.lat, meuPonto.lon], 13);
+      }
       jaCentrouRef.current = true;
       setTick((t) => t + 1);
     }
-  }, [meuPonto]);
+  }, [meuPonto, coordsPinos.length]);
 
-  // 3b) CENTRO-VOLTA: quando a tela do radar volta a ficar visivel, centraliza de novo
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((e) => {
-          if (e.isIntersecting && mapRef.current && meuPontoRef.current) {
-            mapRef.current.setView([meuPontoRef.current.lat, meuPontoRef.current.lon], 14);
-            setTick((t) => t + 1);
-          }
-        });
-      },
-      { threshold: 0.15 }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
-
-  // 4) Pinos: posicao na tela + distancia real
   const pins = useMemo(() => {
     const map = mapRef.current;
-    if (!map || !meuPonto) return [];
-    return users
-      .map((u: any) => ({
-        u,
-        lat: u?.lat != null ? Number(u.lat) : (u?.last_lat != null ? Number(u.last_lat) : null),
-        lon: u?.lon != null ? Number(u.lon) : (u?.last_lng != null ? Number(u.last_lng) : null)
-      }))
-      .filter((d: any) => (d.lat !== null && d.lon !== null) || !!(d.u && d.u.anelM))
-      .map((d) => {
-        const u: any = d.u;
-        let lat = d.lat!;
-        let lon = d.lon!;
-        const online = u?.isOnline === true || u?.is_online === true; void online;
-        if ((d.lat === null || d.lon === null) && meuPonto) {
-          const rad = ((Number(u.angulo) || 0) * Math.PI) / 180;
-          const m = Number(u.anelM) || 2000;
-          lat = meuPonto.lat + (m * Math.cos(rad)) / 111320;
-          lon = meuPonto.lon + (m * Math.sin(rad)) / (111320 * Math.cos((meuPonto.lat * Math.PI) / 180));
-        } else {
-          const j = jitterPorId(String(u.id));
-          lat = lat + j.dLat;
-          lon = lon + j.dLon;
-        }
+    if (!map) return [];
+    return coordsPinos
+      .map(({ u, lat, lon }) => {
         const ponto = map.latLngToContainerPoint([lat, lon]);
-        const dist = distanciaMetros(meuPonto.lat, meuPonto.lon, lat, lon);
-        return { user: u as User, x: ponto.x, y: ponto.y, dist };
+        const dist = meuPonto ? distanciaMetros(meuPonto.lat, meuPonto.lon, lat, lon) : null;
+        return { user: u, x: ponto.x, y: ponto.y, dist };
       })
-      .filter((p) => p.dist >= 0)
-      .sort((a, b) => a.dist - b.dist);
-  }, [users, meuPonto, tick]);
+      .sort((a, b) => (a.dist ?? 999999999) - (b.dist ?? 999999999));
+  }, [coordsPinos, meuPonto, tick]);
 
   return (
     <div className="flex-1 relative min-h-[300px] rounded-2xl overflow-hidden border border-[var(--libido-border)] bg-[var(--libido-surface)]">
       <div ref={containerRef} className="absolute inset-0 z-0" />
+
+      {/* Controles rapidos do mapa: Ver todos vs Minha posicao */}
+      <div className="absolute top-3 right-3 z-30 flex flex-col gap-1.5">
+        <button
+          type="button"
+          onClick={enquadrarTodos}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--libido-bg)]/90 border border-[var(--libido-border)] text-[10px] font-black uppercase tracking-wider text-[var(--libido-text)] hover:border-[var(--libido-accent)] shadow-lg"
+        >
+          <Globe size={12} className="text-[var(--libido-accent)]" />
+          Ver todos
+        </button>
+        {meuPonto && (
+          <button
+            type="button"
+            onClick={centralizarEmMim}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--libido-bg)]/90 border border-[var(--libido-border)] text-[10px] font-black uppercase tracking-wider text-[var(--libido-text)] hover:border-[var(--libido-accent)] shadow-lg"
+          >
+            <Crosshair size={12} className="text-[var(--libido-accent)]" />
+            Minha posição
+          </button>
+        )}
+      </div>
+
       {(() => {
         const map = mapRef.current;
         if (!meuPonto || !map) return null;
         const p = map.latLngToContainerPoint([meuPonto.lat, meuPonto.lon]);
         return (
           <div
-            className="absolute z-30 flex flex-col items-center -translate-x-1/2 -translate-y-1/2"
+            className="absolute z-30 flex flex-col items-center -translate-x-1/2 -translate-y-1/2 pointer-events-none"
             style={{ left: p.x, top: p.y }}
           >
             <div className="w-11 h-11 rounded-full border-2 border-[var(--libido-accent)] shadow-[0_0_20px_rgba(255,179,0,0.35)] overflow-hidden">
@@ -237,6 +258,7 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
           </div>
         );
       })()}
+
       {pins.map(({ user, x, y, dist }) => (
         <button
           key={String(user.id)}
@@ -267,25 +289,14 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
               }}
             />
           </div>
-          <span className="px-1.5 py-0.5 rounded-full bg-[var(--libido-bg)]/90 border border-[var(--libido-border)] text-[8px] font-black text-[var(--libido-text)] whitespace-nowrap">
-            {formatarDistancia(dist)}
-          </span>
+          {dist !== null && (
+            <span className="px-1.5 py-0.5 rounded-full bg-[var(--libido-bg)]/90 border border-[var(--libido-border)] text-[8px] font-black text-[var(--libido-text)] whitespace-nowrap">
+              {formatarDistancia(dist)}
+            </span>
+          )}
         </button>
       ))}
-      {meuPonto && pins.length === 0 && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
-          <p className="px-4 py-2 rounded-xl bg-[var(--libido-bg)]/85 border border-[var(--libido-border)] text-[9px] uppercase tracking-widest font-black text-[var(--libido-muted)] text-center">
-            Nenhum usuário com localização ativa
-          </p>
-        </div>
-      )}
-      {!meuPonto && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[var(--libido-bg)]/70 pointer-events-none">
-          <p className="text-[9px] uppercase tracking-widest font-black text-[var(--libido-muted)]">
-            Obtendo sua localização...
-          </p>
-        </div>
-      )}
+
       {selecionado && (
         <div className="absolute bottom-3 left-3 right-3 z-40 bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-2xl p-3 flex items-center gap-3 shadow-2xl">
           <div className="w-12 h-12 rounded-full overflow-hidden border border-[var(--libido-border)] shrink-0">
@@ -302,8 +313,15 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
               <span className={`w-2.5 h-2.5 rounded-full inline-block shrink-0 ${isUserOnline(selecionado.user) ? 'bg-green-500' : 'bg-neutral-500'}`} />
             </p>
             <p className="text-[10px] font-black text-[var(--libido-muted)]">
-              {formatarDistancia(selecionado.dist)} · {formatarTempoOffline(selecionado.user)}
+              {selecionado.dist !== null ? `${formatarDistancia(selecionado.dist)} · ` : ''}
+              {formatarTempoOffline(selecionado.user)}
             </p>
+            {formatarCidadeBairro(selecionado.user) && (
+              <p className="text-[10px] text-[var(--libido-muted)] opacity-75 truncate flex items-center gap-1 mt-0.5">
+                <MapPin size={10} className="text-[var(--libido-accent)] shrink-0" />
+                {formatarCidadeBairro(selecionado.user)}
+              </p>
+            )}
           </div>
           <button
             onClick={() => navigate?.('viewprofile', { user: selecionado.user })}

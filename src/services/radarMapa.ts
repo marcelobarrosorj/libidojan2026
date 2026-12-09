@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { isUserOnline, parseTimestampUtcMs } from '../utils/presenceText';
 
 export type PerfilRadar = {
   peerId: string;
@@ -6,6 +7,10 @@ export type PerfilRadar = {
   foto: string | null;
   online: boolean;
   lastSeen?: string | null;
+  createdAt?: string | null;
+  city?: string;
+  neighborhood?: string;
+  state?: string;
   faixa: string;
   ordem: number;
   anelM: number;
@@ -14,8 +19,6 @@ export type PerfilRadar = {
   lonPin: number | null;
   distanciaKm?: number | null;
 };
-
-const JANELA_ONLINE_MS = 10 * 60 * 1000;
 
 function coordValida(lat: any, lng: any): boolean {
   const la = Number(lat);
@@ -53,13 +56,13 @@ function faixaPorKm(km: number): { faixa: string; ordem: number; anelM: number }
   }
   const arred = Math.round(km * 10) / 10;
   return {
-    faixa: `~${arred.toFixed(1).replace('.', ',')} km`,
-    ordem: km <= 10 ? 5 : 20,
+    faixa: km >= 100 ? `~${Math.round(km)} km` : `~${arred.toFixed(1).replace('.', ',')} km`,
+    ordem: km <= 10 ? 5 : km <= 50 ? 20 : 40,
     anelM: 2000,
   };
 }
 
-export async function carregarRadarMapa(raioKm: number = 50): Promise<PerfilRadar[]> {
+export async function carregarRadarMapa(raioKm: number | null = null): Promise<PerfilRadar[]> {
   const { data: sessao } = await supabase.auth.getSession();
   const meuId = sessao?.session?.user?.id;
   if (!meuId) return [];
@@ -80,38 +83,7 @@ export async function carregarRadarMapa(raioKm: number = 50): Promise<PerfilRada
 
   const mapa = new Map<string, PerfilRadar>();
 
-  // 1) Busca principal na RPC radar_mapa (ja filtrada por raio e com last_seen real)
-  try {
-    const { data, error } = await supabase.rpc('radar_mapa', { p_raio_km: raioKm });
-    if (!error && Array.isArray(data)) {
-      data.forEach((r: any) => {
-        const foto = r.photo_url ? String(r.photo_url).trim() : '';
-        if (!r.peer_id || r.peer_id === meuId || !foto) return;
-        const latPin = coordValida(r.lat_pin, r.lon_pin) ? Number(r.lat_pin) : null;
-        const lonPin = coordValida(r.lat_pin, r.lon_pin) ? Number(r.lon_pin) : null;
-        const dist =
-          minhaLat !== null && minhaLon !== null && latPin !== null && lonPin !== null
-            ? distanciaKmHaversine(minhaLat, minhaLon, latPin, lonPin)
-            : null;
-        mapa.set(r.peer_id, {
-          peerId: r.peer_id,
-          nickname: r.nickname || 'Usuário',
-          foto,
-          online: r.online === true,
-          lastSeen: r.last_seen || r.updated_at || null,
-          faixa: r.faixa || 'Perto de você',
-          ordem: r.ordem === null || r.ordem === undefined ? (r.online ? 1 : 50) : r.ordem,
-          anelM: r.anel_m === null || r.anel_m === undefined ? 1500 : r.anel_m,
-          angulo: Number(r.angulo || anguloDeterministico(r.peer_id)),
-          latPin,
-          lonPin,
-          distanciaKm: dist,
-        });
-      });
-    }
-  } catch (e) { console.error(e); }
-
-  // 2) Fallback seguro em user_profiles: respeita obrigatoriamente o raioKm real
+  // 1) Busca todos os usuarios ativos em user_profiles (sem limite de distancia)
   try {
     const { data: perfisDiretos } = await supabase
       .from('user_profiles')
@@ -119,79 +91,115 @@ export async function carregarRadarMapa(raioKm: number = 50): Promise<PerfilRada
       .neq('user_id', meuId);
 
     (perfisDiretos || []).forEach((u: any) => {
-      const uid = u.user_id || u.id;
+      const uid = String(u.user_id || u.id || '').trim();
       if (!uid || uid === meuId) return;
       if (u.is_deleted === true || u.is_banned === true) return;
+
       const galeria =
         Array.isArray(u.photos) && u.photos.length > 0
           ? u.photos
           : Array.isArray(u.gallery)
           ? u.gallery
           : [];
-      const foto = String(u.photo_url || galeria[0] || '').trim();
-      if (!foto) return;
+      const foto = String(u.photo_url || galeria[0] || '').trim() || null;
 
       const rawLat = u.lat != null ? u.lat : u.last_lat;
       const rawLon = u.lon != null ? u.lon : u.last_lng;
-      if (!coordValida(rawLat, rawLon)) return;
-      const lat = Number(rawLat);
-      const lon = Number(rawLon);
+      const temCoord = coordValida(rawLat, rawLon);
+      const lat = temCoord ? Number(rawLat) : null;
+      const lon = temCoord ? Number(rawLon) : null;
 
       const distKm =
-        minhaLat !== null && minhaLon !== null
+        minhaLat !== null && minhaLon !== null && lat !== null && lon !== null
           ? distanciaKmHaversine(minhaLat, minhaLon, lat, lon)
           : null;
 
-      if (distKm !== null && distKm > raioKm) return;
+      if (raioKm !== null && distKm !== null && distKm > raioKm) return;
 
       const lastSeenReal = u.last_seen || u.updated_at || u.online_at || null;
-      const ms = lastSeenReal ? new Date(lastSeenReal).getTime() : NaN;
-      const recente = !Number.isNaN(ms) && Date.now() - ms <= JANELA_ONLINE_MS;
-      const estaOnline = (u.is_online === true || u.isOnline === true) && recente;
+      const estaOnline = isUserOnline({
+        is_online: u.is_online,
+        isOnline: u.isOnline,
+        last_seen: lastSeenReal,
+      });
 
-      const existente = mapa.get(uid);
-      if (existente) {
-        if (!existente.lastSeen && lastSeenReal) existente.lastSeen = lastSeenReal;
-        if (distKm !== null && (existente.distanciaKm == null || distKm < existente.distanciaKm)) {
-          existente.distanciaKm = distKm;
-        }
-        if (estaOnline && !existente.online) {
-          existente.online = true;
-          existente.ordem = Math.min(existente.ordem, 1);
-        }
-        if (existente.latPin === null) {
-          existente.latPin = lat;
-          existente.lonPin = lon;
-        }
-      } else {
-        const fx = distKm !== null ? faixaPorKm(distKm) : { faixa: '', ordem: 20, anelM: 2000 };
-        mapa.set(uid, {
-          peerId: uid,
-          nickname: u.nickname || u.name || 'Usuário',
-          foto,
-          online: estaOnline,
-          lastSeen: lastSeenReal,
-          faixa: fx.faixa,
-          ordem: estaOnline ? Math.min(fx.ordem, 2) : fx.ordem,
-          anelM: fx.anelM,
-          angulo: anguloDeterministico(String(uid)),
-          latPin: lat,
-          lonPin: lon,
-          distanciaKm: distKm,
-        });
-      }
+      const fx = distKm !== null ? faixaPorKm(distKm) : { faixa: '', ordem: 80, anelM: 0 };
+      mapa.set(uid, {
+        peerId: uid,
+        nickname: u.nickname || u.name || 'Usuário',
+        foto,
+        online: estaOnline,
+        lastSeen: lastSeenReal,
+        createdAt: u.created_at || null,
+        city: u.city || '',
+        neighborhood: u.neighborhood || '',
+        state: u.state || '',
+        faixa: fx.faixa,
+        ordem: estaOnline ? Math.min(fx.ordem, 2) : fx.ordem,
+        anelM: fx.anelM,
+        angulo: anguloDeterministico(uid),
+        latPin: lat,
+        lonPin: lon,
+        distanciaKm: distKm,
+      });
     });
   } catch (e) { console.error(e); }
 
-  return Array.from(mapa.values())
-    .filter((p) => p.latPin !== null && p.lonPin !== null)
-    .sort((a, b) => {
-      if (a.online !== b.online) return a.online ? -1 : 1;
-      const da = a.distanciaKm ?? 999999;
-      const db = b.distanciaKm ?? 999999;
-      if (da !== db) return da - db;
-      return a.ordem - b.ordem;
-    });
+  // 2) Complementa pinos ofuscados com a RPC radar_mapa (raio global)
+  try {
+    const { data, error } = await supabase.rpc('radar_mapa', { p_raio_km: raioKm ?? 20000 });
+    if (!error && Array.isArray(data)) {
+      data.forEach((r: any) => {
+        const uid = String(r.peer_id || '').trim();
+        if (!uid || uid === meuId) return;
+        const latPin = coordValida(r.lat_pin, r.lon_pin) ? Number(r.lat_pin) : null;
+        const lonPin = coordValida(r.lat_pin, r.lon_pin) ? Number(r.lon_pin) : null;
+        const dist =
+          minhaLat !== null && minhaLon !== null && latPin !== null && lonPin !== null
+            ? distanciaKmHaversine(minhaLat, minhaLon, latPin, lonPin)
+            : null;
+        const existente = mapa.get(uid);
+        if (existente) {
+          if (latPin !== null && lonPin !== null) {
+            existente.latPin = latPin;
+            existente.lonPin = lonPin;
+          }
+          if (dist !== null) {
+            existente.distanciaKm = dist;
+            existente.faixa = faixaPorKm(dist).faixa;
+          }
+          if (!existente.foto && r.photo_url) existente.foto = String(r.photo_url).trim();
+        } else {
+          const fx = dist !== null ? faixaPorKm(dist) : { faixa: r.faixa || '', ordem: 50, anelM: 0 };
+          mapa.set(uid, {
+            peerId: uid,
+            nickname: r.nickname || 'Usuário',
+            foto: r.photo_url ? String(r.photo_url).trim() : null,
+            online: r.online === true,
+            lastSeen: r.last_seen || null,
+            faixa: fx.faixa,
+            ordem: r.ordem ?? fx.ordem,
+            anelM: fx.anelM,
+            angulo: Number(r.angulo || anguloDeterministico(uid)),
+            latPin,
+            lonPin,
+            distanciaKm: dist,
+          });
+        }
+      });
+    }
+  } catch (e) { console.error(e); }
+
+  return Array.from(mapa.values()).sort((a, b) => {
+    if (a.online !== b.online) return a.online ? -1 : 1;
+    const da = a.distanciaKm ?? 999999;
+    const db = b.distanciaKm ?? 999999;
+    if (da !== db) return da - db;
+    const ta = parseTimestampUtcMs(a.lastSeen) ?? 0;
+    const tb = parseTimestampUtcMs(b.lastSeen) ?? 0;
+    if (ta !== tb) return tb - ta;
+    return a.nickname.localeCompare(b.nickname);
+  });
 }
 
 export type PosicaoRadar =

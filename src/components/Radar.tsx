@@ -1,8 +1,10 @@
 import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
+import { formatarCidadeBairro } from '../services/localizacao';
 import { IntencaoRadarBar } from './elite/IntencaoRadarBar';
+import { filtrarEOrdenarVitrineCasais } from '../services/eliteFeatures';
 import { carregarRadarMapa } from '../services/radarMapa';
 import { useState, useEffect, useMemo } from 'react';
-import { Users, Map as MapIcon, List as ListIcon } from 'lucide-react';
+import { Users, Map as MapIcon, List as ListIcon, MapPin } from 'lucide-react';
 import { User } from '../types';
 import { ProtectedImage } from './ProtectedImage';
 import { RadarMap } from './RadarMap';
@@ -31,7 +33,7 @@ function formatarDistancia(metros: number): string {
     return `~${passo} m`;
   }
   const km = Math.round((metros / 1000) * 10) / 10;
-  return `~${km.toFixed(1).replace('.', ',')} km`;
+  return km >= 100 ? `~${Math.round(km)} km` : `~${km.toFixed(1).replace('.', ',')} km`;
 }
 
 export function Radar({ userId, navigate, currentUser }: RadarProps) {
@@ -104,7 +106,8 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
   }, [currentUser, userId]);
 
   const listaProximos = useMemo(() => {
-    return operators
+    const base = modoVitrine ? filtrarEOrdenarVitrineCasais(operators, currentUser) : operators;
+    return base
       .map((u: any) => {
         const distM =
           meuPonto && u?.lat != null && u?.lon != null
@@ -124,23 +127,27 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
         if (a.dist !== b.dist) return a.dist - b.dist;
         return a.ordem - b.ordem;
       });
-  }, [operators, meuPonto]);
+  }, [operators, meuPonto, modoVitrine, currentUser]);
 
   useEffect(() => {
     const fetchOperators = async () => {
       if (!userId) return;
       try {
-        const perfis = await carregarRadarMapa(50);
+        const perfis = await carregarRadarMapa(null);
         const mapeados = perfis.map((p) => ({
           id: p.peerId,
           user_id: p.peerId,
           name: p.nickname,
           nickname: p.nickname,
-          photo_url: p.foto,
+          photo_url: p.foto || '',
           isOnline: p.online,
           is_online: p.online,
           last_seen: p.lastSeen || null,
           updated_at: p.lastSeen || null,
+          created_at: p.createdAt || null,
+          city: p.city || '',
+          neighborhood: p.neighborhood || '',
+          state: p.state || '',
           faixa: p.faixa,
           ordem: p.ordem,
           anelM: p.anelM,
@@ -165,7 +172,7 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
       <div className="flex justify-between items-start mb-4">
         <div>
           <h1 className="text-xl font-black uppercase tracking-wider italic font-fraunces font-medium">Radar</h1>
-          <p className="text-[9px] text-[var(--libido-muted)] opacity-50 font-bold uppercase tracking-widest mt-0.5">Pessoas perto de você</p>
+          <p className="text-[9px] text-[var(--libido-muted)] opacity-50 font-bold uppercase tracking-widest mt-0.5">Todos os usuários ativos</p>
         </div>
         <div className="flex flex-col items-end gap-1.5">
           <div className="flex items-center gap-1 bg-[var(--libido-surface-2)] border border-[var(--libido-border)] px-3 py-1.5 rounded-full">
@@ -205,15 +212,13 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
           {loading && (
             <p className="text-[9px] uppercase tracking-widest font-black text-[var(--libido-muted)] text-center pt-8">Escaneando...</p>
           )}
-          {!loading && !meuPonto && (
-            <p className="text-[9px] uppercase tracking-widest font-black text-[var(--libido-muted)] text-center pt-8">Obtendo sua localização...</p>
+          {!loading && listaProximos.length === 0 && (
+            <p className="text-[9px] uppercase tracking-widest font-black text-[var(--libido-muted)] text-center pt-8">Nenhum usuário ativo no momento</p>
           )}
-          {!loading && meuPonto && listaProximos.length === 0 && (
-            <p className="text-[9px] uppercase tracking-widest font-black text-[var(--libido-muted)] text-center pt-8">Nenhum usuário perto de você no momento</p>
-          )}
-          <div className="space-y-2.5">
+          <div className="space-y-2.5 pb-6">
             {listaProximos.map((p) => {
               const online = isUserOnline(p.user);
+              const localTexto = formatarCidadeBairro(p.user);
               return (
                 <div
                   key={p.user.id}
@@ -237,11 +242,17 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold text-[var(--libido-text)] truncate">{p.user.name}</p>
-                    <p className="text-[10px] font-black text-[var(--libido-muted)]">
+                    <p className={`text-[10px] font-black ${online ? 'text-green-400' : 'text-[var(--libido-muted)]'}`}>
                       {online
-                        ? p.faixa || 'Online agora'
+                        ? 'Online agora' + (p.faixa ? ' · ' + p.faixa : '')
                         : formatarTempoOffline(p.user) + (p.faixa ? ' · ' + p.faixa : '')}
                     </p>
+                    {localTexto && (
+                      <p className="text-[10px] text-[var(--libido-muted)] opacity-75 truncate flex items-center gap-1 mt-0.5">
+                        <MapPin size={10} className="text-[var(--libido-accent)] shrink-0" />
+                        {localTexto}
+                      </p>
+                    )}
                   </div>
                   <span className="px-3 py-2 rounded-xl bg-gradient-to-r from-[var(--libido-accent)] to-[var(--libido-accent-hover)] text-[var(--libido-text)] text-xs font-black uppercase tracking-wide shrink-0">
                     Ver perfil
