@@ -131,23 +131,40 @@ export function LandingPage({ onLoginClick, onRegisterClick, onPartnersClick }: 
           <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[var(--libido-accent)] to-transparent"></div>
           
           <p className="text-base md:text-xl font-black uppercase tracking-wide text-[var(--libido-accent)] mb-4" style={{ textShadow: '0 0 8px var(--libido-accent), 0 0 24px var(--libido-accent)' }}>
-            Você pode pagar só pelo dia que usar
+            Escolha pagar por dia ou pelo mês inteiro
           </p>
           <h2 className="text-3xl md:text-4xl font-fraunces font-medium mb-4">Mais possibilidades.<br/>A mesma discrição.</h2>
           <p className="text-sm text-[var(--libido-muted)] mb-8">
-            Tenha acesso à experiência Premium do Libido e aproveite recursos adicionais dentro da plataforma.
+            Tenha acesso à experiência Premium do Libido via PIX, sem fidelidade e sem cobrança automática.
           </p>
 
-          <div className="bg-[var(--libido-bg)] border border-[var(--libido-border)] rounded-2xl p-6 md:p-8 mb-8 inline-block text-left mx-auto w-full max-w-sm">
-            <h3 id="premium-section" className="text-lg font-bold text-[var(--libido-text)] mb-2 text-center">Libido Premium</h3>
-            <p className="text-xs text-[var(--libido-muted)] text-center mb-3">Planos a partir de <span className="font-black text-[var(--libido-text)]">R$ 9,90</span> - sem mensalidade</p>
-            <div className="text-4xl font-fraunces font-medium text-[var(--libido-accent)] mb-4 text-center">R$ 9,90</div>
-            <p className="text-xs text-[var(--libido-muted)] text-center pb-4 border-b border-[var(--libido-border)]">Pagamento por Pix.</p>
-            <ul className="mt-4 space-y-3 text-xs text-[var(--libido-muted)]">
-              <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Radar exclusivo</li>
-              <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Grupos privados</li>
-              <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Conteúdo sem paywall</li>
-            </ul>
+          <div id="premium-section" className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8 text-left mx-auto w-full max-w-2xl">
+            <div className="bg-[var(--libido-bg)] border border-[var(--libido-border)] rounded-2xl p-6 flex flex-col">
+              <h3 className="text-lg font-bold text-[var(--libido-text)] mb-1 text-center">Diária 24h</h3>
+              <p className="text-xs text-[var(--libido-muted)] text-center mb-3">Pague só pelo dia que usar</p>
+              <div className="text-4xl font-fraunces font-medium text-[var(--libido-accent)] mb-2 text-center">R$ 9,90</div>
+              <p className="text-xs text-[var(--libido-muted)] text-center pb-4 border-b border-[var(--libido-border)]">24 horas completas via Pix</p>
+              <ul className="mt-4 space-y-3 text-xs text-[var(--libido-muted)]">
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Radar exclusivo</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Grupos privados</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Conteúdo sem paywall</li>
+              </ul>
+            </div>
+
+            <div className="bg-[var(--libido-bg)] border-2 border-[var(--libido-accent)]/60 rounded-2xl p-6 flex flex-col relative">
+              <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-[var(--libido-accent)] text-black text-[10px] font-black uppercase tracking-wider">
+                Mais vantajoso
+              </span>
+              <h3 className="text-lg font-bold text-[var(--libido-text)] mb-1 text-center">Plano Mensal</h3>
+              <p className="text-xs text-[var(--libido-muted)] text-center mb-3">Acesso livre por 30 dias</p>
+              <div className="text-4xl font-fraunces font-medium text-[var(--libido-accent)] mb-2 text-center">R$ 49,90</div>
+              <p className="text-xs text-[var(--libido-muted)] text-center pb-4 border-b border-[var(--libido-border)]">30 dias completos via Pix</p>
+              <ul className="mt-4 space-y-3 text-xs text-[var(--libido-muted)]">
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Radar exclusivo</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Grupos privados</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Conteúdo sem paywall</li>
+              </ul>
+            </div>
           </div>
 
           <button onClick={() => document.getElementById('premium-section')?.scrollIntoView({ behavior: 'smooth' })} className="bg-[var(--libido-bg)] border border-[var(--libido-accent)]/50 text-[var(--libido-text)] font-bold py-4 px-8 rounded-[16px] text-sm transition-all hover:bg-[var(--libido-surface)] inline-flex items-center gap-2">

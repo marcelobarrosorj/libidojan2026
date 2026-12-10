@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import { AppShell } from './AppShell';
 import { Shield, Lock, Eye, AlertTriangle, ChevronDown, Flame, Zap } from 'lucide-react';
 
@@ -49,7 +49,7 @@ export function EntryFunnel({ onComplete }: EntryFunnelProps) {
                 Cadastre-se e use 36 horas grátis
               </p>
               <p className="text-[10px] font-bold uppercase tracking-widest text-[var(--libido-muted)] mt-2">
-                Acesso completo no primeiro cadastro - sem mensalidade
+                Acesso completo no primeiro cadastro - planos via PIX sem fidelidade
               </p>
             </div>
             <div className="flex flex-col items-center gap-0.5 mb-8 animate-bounce">
@@ -59,10 +59,10 @@ export function EntryFunnel({ onComplete }: EntryFunnelProps) {
             <div className="w-full bg-[var(--libido-surface)] border border-[var(--libido-accent)]/30 rounded-2xl p-5 text-center mb-8">
               <div className="flex items-center justify-center gap-2 mb-2">
                 <Zap size={16} className="text-[var(--libido-accent)]" />
-                <p className="text-sm font-black uppercase tracking-wide" style={neon}>Sem mensalidade. Sem fidelidade.</p>
+                <p className="text-sm font-black uppercase tracking-wide" style={neon}>Sem fidelidade. Pagamento via PIX.</p>
               </div>
               <p className="text-sm text-[var(--libido-muted)] leading-relaxed">
-                Diária de <span className="font-black text-[var(--libido-text)]">R$ 9,90</span> - use 24 horas completas quando quiser, pagando só pelo dia via PIX.
+                Diária de <span className="font-black text-[var(--libido-text)]">R$ 9,90</span> (24h) ou Plano Mensal de <span className="font-black text-[var(--libido-text)]">R$ 49,90</span> (30 dias) via PIX.
               </p>
             </div>
             <div className="w-full mb-8">
@@ -78,7 +78,7 @@ export function EntryFunnel({ onComplete }: EntryFunnelProps) {
                 </div>
                 <div className="flex items-center gap-3 bg-[var(--libido-surface)] border border-[var(--libido-border)] p-4 rounded-xl">
                   <span className="w-7 h-7 rounded-full bg-[var(--libido-accent)]/10 border border-[var(--libido-accent)]/30 flex items-center justify-center text-xs font-black text-[var(--libido-accent)] shrink-0">3</span>
-                  <span className="text-sm font-semibold">Continue com a diária quando quiser - sem mensalidade</span>
+                  <span className="text-sm font-semibold">Continue com a diária (R$ 9,90) ou plano mensal (R$ 49,90) quando quiser</span>
                 </div>
               </div>
             </div>
