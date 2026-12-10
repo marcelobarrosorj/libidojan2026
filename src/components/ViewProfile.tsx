@@ -11,6 +11,7 @@ import { supabase } from '../services/supabase';
 import { registrarVisita } from '../services/visits';
 import { isUserOnline, formatarTempoOffline, formatarUsuarioDesde } from '../utils/presenceText';
 import { formatarCidadeBairro } from '../services/localizacao';
+import { obterCheckinAtivo } from '../services/checkin';
 
 function extrairTextoBio(b: any): string {
   if (!b || typeof b !== 'string') return '';
@@ -305,6 +306,11 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
             <p className="text-[11px] font-semibold text-[var(--libido-muted)] mt-1 inline-flex items-center justify-center gap-1">
               <MapPin size={12} className="text-[var(--libido-accent)] shrink-0" />
               <span>{formatarCidadeBairro(perfil)}</span>
+            </p>
+          )}
+          {obterCheckinAtivo(perfil) && (
+            <p className="mt-1.5 inline-flex items-center justify-center gap-1 px-3 py-1 rounded-full bg-[var(--libido-accent)]/15 border border-[var(--libido-accent)]/40 text-[11px] font-bold text-[var(--libido-accent)]">
+              <MapPin size={12} /> {obterCheckinAtivo(perfil)!.place}{obterCheckinAtivo(perfil)!.message ? ' — ' + obterCheckinAtivo(perfil)!.message : ''} ({obterCheckinAtivo(perfil)!.textoTempo})
             </p>
           )}
           <p className="text-[10px] text-[var(--libido-muted)] opacity-60 mt-0.5">

@@ -11,6 +11,10 @@ export type PerfilRadar = {
   city?: string;
   neighborhood?: string;
   state?: string;
+  checkinPlace?: string | null;
+  checkinMessage?: string | null;
+  checkinAt?: string | null;
+  checkinExpiresAt?: string | null;
   faixa: string;
   ordem: number;
   anelM: number;
@@ -134,6 +138,10 @@ export async function carregarRadarMapa(raioKm: number | null = null): Promise<P
         city: u.city || '',
         neighborhood: u.neighborhood || '',
         state: u.state || '',
+        checkinPlace: u.checkin_place || null,
+        checkinMessage: u.checkin_message || null,
+        checkinAt: u.checkin_at || null,
+        checkinExpiresAt: u.checkin_expires_at || null,
         faixa: fx.faixa,
         ordem: estaOnline ? Math.min(fx.ordem, 2) : fx.ordem,
         anelM: fx.anelM,

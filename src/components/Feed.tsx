@@ -18,6 +18,8 @@ import { formatUserNumber } from '../utils/formatUserNumber';
 import { isDemoEnabled, isDemoId } from '../demo';
 import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
 import { formatarCidadeBairro } from '../services/localizacao';
+import { obterCheckinAtivo } from '../services/checkin';
+import { CheckinModal } from './CheckinModal';
 
 interface FeedProps {
   currentUser?: User | null;
@@ -39,6 +41,7 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
   const [novoTexto, setNovoTexto] = useState('');
   const [novoArquivo, setNovoArquivo] = useState<File | null>(null);
   const [publicando, setPublicando] = useState(false);
+  const [showCheckin, setShowCheckin] = useState(false);
   const inputArquivo = useRef<HTMLInputElement>(null);
   const [comentariosAbertos, setComentariosAbertos] = useState<Record<string, boolean>>({});
   const [comentarios, setComentarios] = useState<Record<string, any[]>>({});
@@ -210,14 +213,24 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
         <div className="text-[var(--libido-accent)] text-[10px] font-bold tracking-[0.2em] uppercase mb-1">Boa noite</div>
         <div className="flex justify-between items-center gap-2">
           <h1 className="text-3xl font-fraunces font-medium text-[var(--libido-text)]">Descobrir</h1>
+          <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowCheckin(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--libido-accent)]/15 border border-[var(--libido-accent)]/40 text-[var(--libido-accent)] text-[10px] font-black uppercase tracking-wider hover:bg-[var(--libido-accent)]/25 active:scale-95 transition-all"
+          >
+            <MapPin size={11} />
+            Estou aqui
+          </button>
           <button
             type="button"
             onClick={() => navigate?.('search', { onlyOnline: true })}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-green-500/15 border border-green-500/40 text-green-300 text-[10px] font-black uppercase tracking-wider hover:bg-green-500/25 active:scale-95 transition-all shrink-0"
           >
             <span className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
-            Quem está online
+            Online
           </button>
+          </div>
         </div>
       </div>
 
@@ -381,6 +394,11 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
                         <span className="inline-flex items-center gap-0.5">• <MapPin size={9} className="text-[var(--libido-accent)]" /> {formatarCidadeBairro(author)}</span>
                       )}
                     </span>
+                    {author && obterCheckinAtivo(author) && (
+                      <span className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold text-[var(--libido-accent)]">
+                        <MapPin size={10} /> {obterCheckinAtivo(author)!.place}{obterCheckinAtivo(author)!.message ? ' — ' + obterCheckinAtivo(author)!.message : ''} ({obterCheckinAtivo(author)!.textoTempo})
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -504,6 +522,9 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
           </button>
         )}
       </div>
+      {showCheckin && meuUid && (
+        <CheckinModal userId={meuUid} currentUser={currentUser} onClose={() => setShowCheckin(false)} />
+      )}
     </div>
   );
 }

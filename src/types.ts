@@ -45,6 +45,10 @@ export interface User {
   city?: string;
   neighborhood?: string;
   state?: string;
+  checkin_place?: string | null;
+  checkin_message?: string | null;
+  checkin_at?: string | null;
+  checkin_expires_at?: string | null;
   lat?: number;
   lon?: number;
   last_seen?: string | null;

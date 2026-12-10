@@ -1,5 +1,7 @@
 import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
 import { formatarCidadeBairro } from '../services/localizacao';
+import { obterCheckinAtivo } from '../services/checkin';
+import { CheckinModal } from './CheckinModal';
 import { IntencaoRadarBar } from './elite/IntencaoRadarBar';
 import { filtrarEOrdenarVitrineCasais } from '../services/eliteFeatures';
 import { carregarRadarMapa } from '../services/radarMapa';
@@ -42,6 +44,7 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
   const [modo, setModo] = useState<'mapa' | 'lista'>('mapa');
   const [meuPonto, setMeuPonto] = useState<{ lat: number; lon: number } | null>(null);
   const [modoVitrine, setModoVitrine] = useState(false);
+  const [showCheckin, setShowCheckin] = useState(false);
 
   useEffect(() => {
     let ativo = true;
@@ -148,6 +151,10 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
           city: p.city || '',
           neighborhood: p.neighborhood || '',
           state: p.state || '',
+          checkin_place: p.checkinPlace || null,
+          checkin_message: p.checkinMessage || null,
+          checkin_at: p.checkinAt || null,
+          checkin_expires_at: p.checkinExpiresAt || null,
           faixa: p.faixa,
           ordem: p.ordem,
           anelM: p.anelM,
@@ -173,6 +180,9 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
         <div>
           <h1 className="text-xl font-black uppercase tracking-wider italic font-fraunces font-medium">Radar</h1>
           <p className="text-[9px] text-[var(--libido-muted)] opacity-50 font-bold uppercase tracking-widest mt-0.5">Todos os usuários ativos</p>
+          <button type="button" onClick={() => setShowCheckin(true)} className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--libido-accent)]/15 border border-[var(--libido-accent)]/40 text-[var(--libido-accent)] text-[10px] font-black uppercase tracking-wider hover:bg-[var(--libido-accent)]/25">
+            <MapPin size={11} /> {obterCheckinAtivo(currentUser) ? 'Alterar onde estou' : 'Marcar onde estou'}
+          </button>
         </div>
         <div className="flex flex-col items-end gap-1.5">
           <div className="flex items-center gap-1 bg-[var(--libido-surface-2)] border border-[var(--libido-border)] px-3 py-1.5 rounded-full">
@@ -247,6 +257,12 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
                         ? 'Online agora' + (p.faixa ? ' · ' + p.faixa : '')
                         : formatarTempoOffline(p.user) + (p.faixa ? ' · ' + p.faixa : '')}
                     </p>
+                    {obterCheckinAtivo(p.user) && (
+                      <p className="text-[10px] text-[var(--libido-accent)] font-bold truncate flex items-center gap-1 mt-0.5">
+                        <MapPin size={10} className="shrink-0" />
+                        {obterCheckinAtivo(p.user)!.place}{obterCheckinAtivo(p.user)!.message ? ' — ' + obterCheckinAtivo(p.user)!.message : ''}
+                      </p>
+                    )}
                     {localTexto && (
                       <p className="text-[10px] text-[var(--libido-muted)] opacity-75 truncate flex items-center gap-1 mt-0.5">
                         <MapPin size={10} className="text-[var(--libido-accent)] shrink-0" />
@@ -262,6 +278,9 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
             })}
           </div>
         </div>
+      )}
+      {showCheckin && userId && (
+        <CheckinModal userId={userId} currentUser={currentUser} onClose={() => setShowCheckin(false)} />
       )}
     </div>
   );
