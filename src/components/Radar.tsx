@@ -46,13 +46,33 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
   const [modoVitrine, setModoVitrine] = useState(false);
   const [showCheckin, setShowCheckin] = useState(false);
   const [soOnline, setSoOnline] = useState(false);
+  const [avisoOnline, setAvisoOnline] = useState<string | null>(null);
 
   const onlineOutros = useMemo(() => operators.filter((u) => isUserOnline(u)).length, [operators]);
   const onlineCount = onlineOutros + (userId ? 1 : 0);
   const operatorsVisiveis = useMemo(
-    () => (soOnline ? operators.filter((u) => isUserOnline(u)) : operators),
-    [operators, soOnline]
+    () => (soOnline && onlineOutros > 0 ? operators.filter((u) => isUserOnline(u)) : operators),
+    [operators, soOnline, onlineOutros]
   );
+
+  const handleToggleOnline = () => {
+    if (soOnline) {
+      setSoOnline(false);
+      setAvisoOnline(null);
+      return;
+    }
+    if (onlineOutros === 0) {
+      setAvisoOnline('Apenas você está online agora. Mantendo todos os perfis visíveis no mapa.');
+      window.setTimeout(() => setAvisoOnline(null), 4500);
+      return;
+    }
+    const onlineComGps = operators.filter((u: any) => isUserOnline(u) && u?.lat != null && u?.lon != null).length;
+    setAvisoOnline(null);
+    setSoOnline(true);
+    if (modo === 'mapa' && onlineComGps === 0) {
+      setModo('lista');
+    }
+  };
 
   useEffect(() => {
     let ativo = true;
@@ -182,7 +202,7 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setSoOnline((v) => !v)}
+              onClick={handleToggleOnline}
               className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[10px] font-black uppercase tracking-wider transition-all ${
                 soOnline
                   ? 'bg-green-500/25 border-green-400 text-green-300'
