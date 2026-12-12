@@ -47,7 +47,8 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
   const [showCheckin, setShowCheckin] = useState(false);
   const [soOnline, setSoOnline] = useState(false);
 
-  const onlineCount = useMemo(() => operators.filter((u) => isUserOnline(u)).length, [operators]);
+  const onlineOutros = useMemo(() => operators.filter((u) => isUserOnline(u)).length, [operators]);
+  const onlineCount = onlineOutros + (userId ? 1 : 0);
   const operatorsVisiveis = useMemo(
     () => (soOnline ? operators.filter((u) => isUserOnline(u)) : operators),
     [operators, soOnline]
@@ -244,7 +245,9 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
             <p className="text-[9px] uppercase tracking-widest font-black text-[var(--libido-muted)] text-center pt-8">Escaneando...</p>
           )}
           {!loading && listaProximos.length === 0 && (
-            <p className="text-[9px] uppercase tracking-widest font-black text-[var(--libido-muted)] text-center pt-8">Nenhum usuário ativo no momento</p>
+            <p className="text-[9px] uppercase tracking-widest font-black text-[var(--libido-muted)] text-center pt-8">
+              {soOnline ? 'Apenas você está online agora' : 'Nenhum usuário ativo no momento'}
+            </p>
           )}
           <div className="space-y-2.5 pb-6">
             {listaProximos.map((p) => {

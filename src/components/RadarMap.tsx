@@ -245,12 +245,30 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
             className="absolute z-30 flex flex-col items-center -translate-x-1/2 -translate-y-1/2 pointer-events-none"
             style={{ left: p.x, top: p.y }}
           >
-            <div className="w-11 h-11 rounded-full border-2 border-[var(--libido-accent)] shadow-[0_0_20px_rgba(255,179,0,0.35)] overflow-hidden">
-              <ProtectedImage
-                currentUser={currentUser}
-                src={currentUser?.photo_url || ''}
-                alt="Você"
-                className="w-full h-full"
+            <div className="relative w-11 h-11 rounded-full border-2 border-green-400 shadow-[0_0_20px_rgba(34,197,94,0.45)]">
+              <div className="w-full h-full rounded-full overflow-hidden">
+                <ProtectedImage
+                  currentUser={currentUser}
+                  src={currentUser?.photo_url || ''}
+                  alt="Você"
+                  className="w-full h-full"
+                  semMarca
+                />
+              </div>
+              <span
+                title="Você está online"
+                style={{
+                  position: 'absolute',
+                  zIndex: 25,
+                  bottom: '-1px',
+                  right: '-1px',
+                  width: '12px',
+                  height: '12px',
+                  borderRadius: '9999px',
+                  border: '2px solid #0b0b0b',
+                  backgroundColor: '#22c55e',
+                  boxShadow: '0 0 8px #22c55e'
+                }}
               />
             </div>
             <span className="mt-0.5 px-1.5 py-0.5 rounded-full bg-gradient-to-r from-[var(--libido-accent)] to-[var(--libido-accent-hover)] text-[7px] font-black uppercase tracking-wider text-[var(--libido-text)]">
