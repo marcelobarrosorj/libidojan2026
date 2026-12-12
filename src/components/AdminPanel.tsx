@@ -17,11 +17,39 @@ export function AdminPanel({ userId, currentUser }: AdminPanelProps) {
   const [adminLogs, setAdminLogs] = useState<AdminLog[]>([]);
   const [activeTab, setActiveTab] = useState<'users' | 'reports' | 'logs' | 'invites'>('users');
 
-  const canManageInvites =
-    currentUser?.plan === 'owner' ||
-    currentUser?.plan === 'admin' ||
-    currentUser?.role === 'owner' ||
-    currentUser?.role === 'admin';
+  const normPlan = String(currentUser?.plan || '').trim().toLowerCase();
+  const normRole = String(currentUser?.role || '').trim().toLowerCase();
+  const propCanManageInvites =
+    normPlan === 'owner' || normPlan === 'admin' || normRole === 'owner' || normRole === 'admin';
+  const [dbCanManageInvites, setDbCanManageInvites] = useState(false);
+
+  useEffect(() => {
+    if (propCanManageInvites) {
+      setDbCanManageInvites(true);
+      return;
+    }
+    let ativo = true;
+    import('../services/supabase').then(({ supabase }) => {
+      supabase.auth.getUser().then(async ({ data }) => {
+        const uid = data?.user?.id || userId;
+        if (!uid) return;
+        const { data: u } = await supabase
+          .from('users')
+          .select('role, plan')
+          .eq('user_id', String(uid))
+          .maybeSingle();
+        if (!ativo || !u) return;
+        const r = String((u as any).role || '').trim().toLowerCase();
+        const p = String((u as any).plan || '').trim().toLowerCase();
+        if (r === 'owner' || r === 'admin' || p === 'owner' || p === 'admin') {
+          setDbCanManageInvites(true);
+        }
+      }).catch(() => {});
+    }).catch(() => {});
+    return () => { ativo = false; };
+  }, [propCanManageInvites, userId]);
+
+  const canManageInvites = propCanManageInvites || dbCanManageInvites;
 
   useEffect(() => {
     fetchData();
@@ -104,18 +132,18 @@ export function AdminPanel({ userId, currentUser }: AdminPanelProps) {
         <p className="text-sm text-[var(--libido-muted)] mt-1">Controle total de governança do app.</p>
       </div>
 
-      <div className="flex px-4 pt-4 mb-4 gap-4 overflow-x-auto no-scrollbar">
-        <button onClick={() => setActiveTab('users')} className={`pb-2 border-b-2 font-bold text-sm shrink-0 ${activeTab === 'users' ? 'border-[var(--libido-accent)] text-[var(--libido-text)]' : 'border-transparent text-[var(--libido-muted)]'}`}>Usuários</button>
-        <button onClick={() => setActiveTab('reports')} className={`pb-2 border-b-2 font-bold text-sm shrink-0 ${activeTab === 'reports' ? 'border-[var(--libido-accent)] text-[var(--libido-text)]' : 'border-transparent text-[var(--libido-muted)]'}`}>Reports ({reports.length})</button>
-        <button onClick={() => setActiveTab('logs')} className={`pb-2 border-b-2 font-bold text-sm shrink-0 ${activeTab === 'logs' ? 'border-[var(--libido-accent)] text-[var(--libido-text)]' : 'border-transparent text-[var(--libido-muted)]'}`}>Auditoria</button>
+      <div className="flex flex-wrap px-4 pt-4 mb-4 gap-2">
+        <button onClick={() => setActiveTab('users')} className={`px-3 py-2 rounded-xl border font-bold text-xs ${activeTab === 'users' ? 'border-[var(--libido-accent)] bg-[var(--libido-accent)]/15 text-[var(--libido-text)]' : 'border-[var(--libido-border)] bg-[var(--libido-surface)] text-[var(--libido-muted)]'}`}>Usuários</button>
+        <button onClick={() => setActiveTab('reports')} className={`px-3 py-2 rounded-xl border font-bold text-xs ${activeTab === 'reports' ? 'border-[var(--libido-accent)] bg-[var(--libido-accent)]/15 text-[var(--libido-text)]' : 'border-[var(--libido-border)] bg-[var(--libido-surface)] text-[var(--libido-muted)]'}`}>Reports ({reports.length})</button>
+        <button onClick={() => setActiveTab('logs')} className={`px-3 py-2 rounded-xl border font-bold text-xs ${activeTab === 'logs' ? 'border-[var(--libido-accent)] bg-[var(--libido-accent)]/15 text-[var(--libido-text)]' : 'border-[var(--libido-border)] bg-[var(--libido-surface)] text-[var(--libido-muted)]'}`}>Auditoria</button>
         {canManageInvites && (
-          <button onClick={() => setActiveTab('invites')} className={`pb-2 border-b-2 font-bold text-sm shrink-0 ${activeTab === 'invites' ? 'border-[var(--libido-accent)] text-[var(--libido-text)]' : 'border-transparent text-[var(--libido-muted)]'}`}>Convites</button>
+          <button onClick={() => setActiveTab('invites')} className={`px-3 py-2 rounded-xl border font-bold text-xs ${activeTab === 'invites' ? 'border-[var(--libido-accent)] bg-[var(--libido-accent)]/20 text-[var(--libido-text)]' : 'border-[var(--libido-accent)]/40 bg-[var(--libido-accent)]/10 text-[var(--libido-accent)]'}`}>Convites VIP</button>
         )}
       </div>
 
       {activeTab === 'invites' && canManageInvites && (
         <div className="px-4 space-y-3">
-          <OwnerInvites />
+          <OwnerInvites currentUser={currentUser} />
         </div>
       )}
 
