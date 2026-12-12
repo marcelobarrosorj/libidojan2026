@@ -121,26 +121,13 @@ export function CheckinModal({ userId, currentUser, onClose }: CheckinModalProps
     setSalvando(true);
     setErro('');
     try {
-      const agora = new Date();
-      const expira = new Date(agora.getTime() + duracaoHoras * 3600000);
-      const patch: Record<string, any> = {
-        checkin_place: lugarLimpo,
-        checkin_message: message.trim() || null,
-        checkin_at: agora.toISOString(),
-        checkin_expires_at: expira.toISOString(),
-      };
-      if (localSelecionado) {
-        patch.lat = localSelecionado.lat;
-        patch.lon = localSelecionado.lon;
-      } else if (coords) {
-        patch.lat = coords.lat;
-        patch.lon = coords.lon;
-      }
-
-      const { error } = await (supabase as any)
-        .from('users')
-        .update(patch)
-        .eq('user_id', userId);
+      const { error } = await (supabase as any).rpc('salvar_checkin_usuario', {
+        p_place: lugarLimpo,
+        p_message: message.trim() || null,
+        p_duracao_horas: duracaoHoras,
+        p_lat: localSelecionado ? localSelecionado.lat : (coords?.lat ?? null),
+        p_lon: localSelecionado ? localSelecionado.lon : (coords?.lon ?? null),
+      });
       if (error) throw error;
 
       window.dispatchEvent(new Event('profileUpdated'));
@@ -158,15 +145,13 @@ export function CheckinModal({ userId, currentUser, onClose }: CheckinModalProps
     setSalvando(true);
     setErro('');
     try {
-      const { error } = await (supabase as any)
-        .from('users')
-        .update({
-          checkin_place: null,
-          checkin_message: null,
-          checkin_at: null,
-          checkin_expires_at: null,
-        })
-        .eq('user_id', userId);
+      const { error } = await (supabase as any).rpc('salvar_checkin_usuario', {
+        p_place: null,
+        p_message: null,
+        p_duracao_horas: 1,
+        p_lat: null,
+        p_lon: null,
+      });
       if (error) throw error;
       window.dispatchEvent(new Event('profileUpdated'));
       window.dispatchEvent(new Event('feedUpdated'));
