@@ -153,31 +153,17 @@ export function iniciarGpsGlobal(userId: string): () => void {
       if (encerrado || gpsConfirmado) return;
 
       const cidadeAtual = String(u?.city || '').trim();
-      const bairroAtual = String(u?.neighborhood || '').trim();
-      const mudouCidade = !cidadeAtual || norm(cidadeAtual) !== norm(end.city);
-      const mudouBairroIp = !!end.neighborhood && norm(bairroAtual) !== norm(end.neighborhood);
-      const distIp =
-        typeof u?.lat === 'number' &&
-        typeof u?.lon === 'number' &&
-        typeof end.lat === 'number' &&
-        typeof end.lon === 'number'
-          ? distanciaMetros(u.lat, u.lon, end.lat, end.lon)
-          : 0;
-      const mudouLonge = distIp > 3000;
+      const cidadeCorrompida = /^regi[aã]o\s/i.test(cidadeAtual);
 
-      if (!mudouCidade && !mudouBairroIp && !mudouLonge) return;
-
-      const novoBairro = end.neighborhood
-        ? end.neighborhood
-        : mudouCidade || mudouLonge
-        ? null
-        : bairroAtual || null;
+      // Fallback por IP nunca sobrescreve endereco real obtido por GPS;
+      // so preenche se o perfil ainda nao tiver cidade ou se estiver com nome generico de regiao.
+      if (cidadeAtual && !cidadeCorrompida) return;
 
       const { error } = await (supabase as any).rpc('atualizar_localizacao_usuario', {
-        p_lat: typeof end.lat === 'number' ? end.lat : null,
-        p_lon: typeof end.lon === 'number' ? end.lon : null,
+        p_lat: u?.lat == null && typeof end.lat === 'number' ? end.lat : null,
+        p_lon: u?.lon == null && typeof end.lon === 'number' ? end.lon : null,
         p_city: end.city,
-        p_neighborhood: novoBairro,
+        p_neighborhood: null,
         p_state: end.state || u?.state || null,
         p_atualizar_endereco: true,
       });

@@ -27,6 +27,12 @@ function normalizarTextoComparacao(v: string): string {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
+function ehNomeRegiaoGenerica(v: string): boolean {
+  const n = normalizarTextoComparacao(v);
+  if (!n) return true;
+  return /^(regiao|mesorregiao|microrregiao|area metropolitana)\b/.test(n);
+}
+
 function normalizarUF(valor: string): string {
   const limpo = String(valor || '').trim();
   if (!limpo) return '';
@@ -52,6 +58,21 @@ async function fetchJsonComTimeout(url: string, timeoutMs = 6000): Promise<any |
   }
 }
 
+function extrairCidadeBigDataCloud(d: any): string {
+  const direta = String(d?.city || '').trim();
+  if (direta && !ehNomeRegiaoGenerica(direta)) return direta;
+
+  const admins = Array.isArray(d?.localityInfo?.administrative) ? d.localityInfo.administrative : [];
+  const municipio = admins.find(
+    (item: any) => item?.adminLevel === 8 && item?.name && !ehNomeRegiaoGenerica(String(item.name))
+  );
+  if (municipio) return String(municipio.name).trim();
+
+  const loc = String(d?.locality || '').trim();
+  if (loc && !ehNomeRegiaoGenerica(loc)) return loc;
+  return '';
+}
+
 function extrairBairroBigDataCloud(d: any, city: string, state: string): string {
   const cityNorm = normalizarTextoComparacao(city);
   const stateNorm = normalizarTextoComparacao(state);
@@ -64,13 +85,13 @@ function extrairBairroBigDataCloud(d: any, city: string, state: string): string 
   for (const item of candidatos) {
     const nome = String(item.name || '').trim();
     const norm = normalizarTextoComparacao(nome);
-    if (!norm || norm === cityNorm || norm === stateNorm || norm === 'brasil' || norm === 'brazil') continue;
-    if (/^regi[aã]o\s/i.test(nome)) continue;
+    if (!norm || ehNomeRegiaoGenerica(nome)) continue;
+    if (norm === cityNorm || norm === stateNorm || norm === 'brasil' || norm === 'brazil') continue;
     return nome;
   }
 
   const loc = String(d?.locality || '').trim();
-  if (loc && normalizarTextoComparacao(loc) !== cityNorm) {
+  if (loc && !ehNomeRegiaoGenerica(loc) && normalizarTextoComparacao(loc) !== cityNorm) {
     return loc;
   }
   return '';
@@ -100,15 +121,16 @@ export async function obterLocalizacaoPorCoordenadas(lat: number, lon: number): 
   );
   if (nom && nom.address) {
     const a = nom.address;
-    city = String(a.city || a.town || a.municipality || a.village || a.county || '').trim();
-    neighborhood = String(
+    const cNom = String(a.city || a.town || a.municipality || a.village || a.county || '').trim();
+    if (!ehNomeRegiaoGenerica(cNom)) city = cNom;
+    const bNom = String(
       a.suburb || a.quarter || a.neighbourhood || a.city_district || a.borough || a.residential || a.hamlet || ''
     ).trim();
+    if (!ehNomeRegiaoGenerica(bNom)) neighborhood = bNom;
     state = normalizarUF(a['ISO3166-2-lvl4'] || a.state_code || a.state || '');
     postcode = String(a.postcode || '').trim();
   }
 
-  // Se houver CEP brasileiro no ponto exato do GPS, valida o bairro oficial dos Correios via ViaCEP
   if (postcode) {
     const cepInfo = await consultarViaCep(postcode);
     if (cepInfo) {
@@ -124,7 +146,7 @@ export async function obterLocalizacaoPorCoordenadas(lat: number, lon: number): 
       6000
     );
     if (d2) {
-      if (!city) city = String(d2?.city || d2?.locality || '').trim();
+      if (!city) city = extrairCidadeBigDataCloud(d2);
       if (!state) state = normalizarUF(d2?.principalSubdivisionCode || d2?.principalSubdivision || '');
       if (!neighborhood) neighborhood = extrairBairroBigDataCloud(d2, city, state);
     }
@@ -136,8 +158,10 @@ export async function obterLocalizacaoPorCoordenadas(lat: number, lon: number): 
       5500
     );
     const p = d3?.features?.[0]?.properties || {};
-    if (!city) city = String(p.city || p.county || '').trim();
-    if (!neighborhood) neighborhood = String(p.district || p.locality || '').trim();
+    const cPh = String(p.city || p.county || '').trim();
+    const bPh = String(p.district || p.locality || '').trim();
+    if (!city && !ehNomeRegiaoGenerica(cPh)) city = cPh;
+    if (!neighborhood && !ehNomeRegiaoGenerica(bPh)) neighborhood = bPh;
     if (!state && p.state) state = normalizarUF(String(p.state));
   }
 
@@ -151,13 +175,13 @@ export async function obterLocalizacaoPorCoordenadas(lat: number, lon: number): 
 export async function obterLocalizacaoPorIP(): Promise<EnderecoLocal | null> {
   const d = await fetchJsonComTimeout('https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=pt', 5500);
   if (!d) return null;
-  const city = String(d?.city || d?.locality || '').trim();
+  const city = extrairCidadeBigDataCloud(d);
   const state = normalizarUF(d?.principalSubdivisionCode || d?.principalSubdivision || '');
-  const neighborhood = extrairBairroBigDataCloud(d, city, state);
-  if (!city && !neighborhood) return null;
+  if (!city) return null;
+  // IP de operadora nao identifica bairro com seguranca; retorna apenas cidade e UF
   return {
     city,
-    neighborhood,
+    neighborhood: '',
     state,
     lat: typeof d?.latitude === 'number' ? d.latitude : undefined,
     lon: typeof d?.longitude === 'number' ? d.longitude : undefined,
@@ -184,11 +208,15 @@ export async function detectarLocalizacaoAtual(): Promise<EnderecoLocal | null> 
 
 export function formatarCidadeBairro(u: any): string {
   if (!u) return '';
-  const bairro = String(u.neighborhood || '').trim();
-  const cidade = String(u.city || '').trim();
+  const bairroRaw = String(u.neighborhood || '').trim();
+  const cidadeRaw = String(u.city || '').trim();
+  const bairro = ehNomeRegiaoGenerica(bairroRaw) ? '' : bairroRaw;
+  const cidade = ehNomeRegiaoGenerica(cidadeRaw) ? '' : cidadeRaw;
   const uf = String(u.state || '').trim().toUpperCase();
   const cidadeUf = cidade ? (uf ? `${cidade} - ${uf}` : cidade) : '';
-  if (bairro && cidadeUf) return `${bairro}, ${cidadeUf}`;
+  if (bairro && cidadeUf && normalizarTextoComparacao(bairro) !== normalizarTextoComparacao(cidade)) {
+    return `${bairro}, ${cidadeUf}`;
+  }
   if (cidadeUf) return cidadeUf;
   return bairro;
 }
