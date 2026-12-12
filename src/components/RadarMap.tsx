@@ -78,18 +78,10 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
       }
     };
     let watchIdGPS: number | null = null;
-    let ultimaSalva = 0;
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       watchIdGPS = navigator.geolocation.watchPosition(
         (pos) => {
           if (ativo) setMeuPonto({ lat: pos.coords.latitude, lon: pos.coords.longitude });
-          if (ativo && Date.now() - ultimaSalva > 30000 && userId) {
-            ultimaSalva = Date.now();
-            (supabase as any).from('users')
-              .update({ lat: pos.coords.latitude, lon: pos.coords.longitude })
-              .eq('user_id', userId)
-              .then(({ error }: any) => { if (error) console.error('SALVA-COORD falhou', error); });
-          }
         },
         () => usarBanco(),
         { timeout: 20000, enableHighAccuracy: true, maximumAge: 0 }

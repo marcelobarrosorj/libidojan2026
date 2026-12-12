@@ -1,9 +1,9 @@
 import { supabase } from './supabase';
 import { obterLocalizacaoPorCoordenadas, obterLocalizacaoPorIP } from './localizacao';
 
-const GEO_CACHE_KEY = 'libido_geo_cache_v2';
-const INTERVALO_GEO_MS = 10 * 60 * 1000;
-const DISTANCIA_MIN_M = 150;
+const GEO_CACHE_KEY = 'libido_geo_cache_v3';
+const DISTANCIA_MUDANCA_M = 100;
+const INTERVALO_RECHECK_MS = 3 * 60 * 1000;
 
 function distanciaMetros(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371000;
@@ -20,43 +20,52 @@ function norm(v: any): string {
   return String(v || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
+function limparCachesAntigos() {
+  try {
+    localStorage.removeItem('libido_geo_cache_v1');
+    localStorage.removeItem('libido_geo_cache_v2');
+  } catch {}
+}
+
 export function iniciarGpsGlobal(userId: string): () => void {
-  let ultimaSalva = 0;
+  limparCachesAntigos();
+
   let watchId: number | null = null;
+  let encerrado = false;
   let fallbackIpFeito = false;
-  let primeiraLeituraSessao = true;
   let gpsConfirmado = false;
+  let ultimaAtualizacaoMs = 0;
+  let ultimaLat: number | null = null;
+  let ultimaLon: number | null = null;
+  let melhorPrecisao = Infinity;
+  let seqGeo = 0;
 
-  const atualizarCidadeBairro = async (lat: number, lon: number, forcar = false) => {
+  const atualizarCidadeBairro = async (lat: number, lon: number, precisao: number, forcar = false) => {
+    const meuSeq = ++seqGeo;
     try {
-      let cache: any = null;
-      try { cache = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || 'null'); } catch {}
-
-      const mesmoUsuario = cache && cache.userId === userId;
-      const recente = mesmoUsuario && Date.now() - Number(cache.at || 0) < INTERVALO_GEO_MS;
-      const dist =
-        mesmoUsuario && typeof cache.lat === 'number' && typeof cache.lon === 'number'
-          ? distanciaMetros(cache.lat, cache.lon, lat, lon)
-          : Infinity;
-      const perto = dist < DISTANCIA_MIN_M;
-
-      if (!forcar && recente && perto && cache.city && cache.neighborhood) return;
-
       const end = await obterLocalizacaoPorCoordenadas(lat, lon);
+      if (encerrado || meuSeq !== seqGeo) return;
       if (!end || (!end.city && !end.neighborhood)) return;
 
-      // Sempre atualiza city/neighborhood/state conforme a coordenada real atual,
-      // limpando o bairro antigo caso o usuario tenha mudado de local e o novo nao tenha bairro.
       const patch: Record<string, any> = {
         lat,
         lon,
         city: end.city || null,
         neighborhood: end.neighborhood || null,
         state: end.state || null,
+        updated_at: new Date().toISOString(),
       };
 
       const { error } = await (supabase as any).from('users').update(patch).eq('user_id', userId);
+      if (encerrado || meuSeq !== seqGeo) return;
+
       if (!error) {
+        ultimaAtualizacaoMs = Date.now();
+        ultimaLat = lat;
+        ultimaLon = lon;
+        if (Number.isFinite(precisao) && precisao > 0) {
+          melhorPrecisao = Math.min(melhorPrecisao, precisao);
+        }
         try {
           localStorage.setItem(
             GEO_CACHE_KEY,
@@ -64,6 +73,7 @@ export function iniciarGpsGlobal(userId: string): () => void {
               userId,
               lat,
               lon,
+              precisao,
               city: end.city || '',
               neighborhood: end.neighborhood || '',
               state: end.state || '',
@@ -72,40 +82,69 @@ export function iniciarGpsGlobal(userId: string): () => void {
           );
         } catch {}
         if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('libido:gps', { detail: { lat, lon, ...end } }));
           window.dispatchEvent(new Event('profileUpdated'));
           window.dispatchEvent(new Event('feedUpdated'));
         }
+      } else {
+        console.error('GPS-GEO erro ao gravar users:', error);
       }
     } catch (e) {
       console.error('GPS-GEO falhou:', e);
     }
   };
 
-  const salvar = (lat: number, lon: number) => {
-    gpsConfirmado = true;
-    const agora = Date.now();
-    const forcar = primeiraLeituraSessao;
-    if (!forcar && agora - ultimaSalva < 30000) return;
-    primeiraLeituraSessao = false;
-    ultimaSalva = agora;
+  const processarPosicao = (pos: GeolocationPosition, forcar = false) => {
+    if (encerrado) return;
+    const lat = pos.coords.latitude;
+    const lon = pos.coords.longitude;
+    const precisao = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 99999;
 
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
+
+    // Se ja temos uma leitura precisa nesta sessao, ignora leituras grosseiras (> 1500m)
+    if (gpsConfirmado && melhorPrecisao <= 200 && precisao > 1500 && !forcar) return;
+
+    const agora = Date.now();
+    const dist =
+      ultimaLat !== null && ultimaLon !== null
+        ? distanciaMetros(ultimaLat, ultimaLon, lat, lon)
+        : Infinity;
+
+    const primeiraLeitura = !gpsConfirmado;
+    const moveuDeLocal = dist >= DISTANCIA_MUDANCA_M;
+    const precisaoMelhorou =
+      precisao > 0 && melhorPrecisao > 80 && precisao < melhorPrecisao * 0.7;
+    const venceuTempo = agora - ultimaAtualizacaoMs >= INTERVALO_RECHECK_MS;
+
+    if (!forcar && !primeiraLeitura && !moveuDeLocal && !precisaoMelhorou && !venceuTempo) {
+      return;
+    }
+
+    gpsConfirmado = true;
+    ultimaLat = lat;
+    ultimaLon = lon;
+    ultimaAtualizacaoMs = agora;
+    if (precisao > 0) melhorPrecisao = Math.min(melhorPrecisao, precisao);
+
+    // Atualiza lat/lon de imediato e dispara geocodificacao reversa sem bloquear
     (supabase as any)
       .from('users')
       .update({ lat, lon })
       .eq('user_id', userId)
       .then(({ error }: any) => {
-        if (error) console.error('GPS-GLOBAL falhou', error);
+        if (error) console.error('GPS-GLOBAL falhou:', error);
       });
 
-    void atualizarCidadeBairro(lat, lon, forcar);
+    void atualizarCidadeBairro(lat, lon, precisao, forcar || primeiraLeitura || moveuDeLocal || precisaoMelhorou);
   };
 
   const tentarIp = async () => {
-    if (fallbackIpFeito || gpsConfirmado) return;
+    if (encerrado || fallbackIpFeito || gpsConfirmado) return;
     fallbackIpFeito = true;
     try {
       const end = await obterLocalizacaoPorIP();
-      if (!end || !end.city || gpsConfirmado) return;
+      if (encerrado || !end || !end.city || gpsConfirmado) return;
 
       const { data: u } = await (supabase as any)
         .from('users')
@@ -113,26 +152,39 @@ export function iniciarGpsGlobal(userId: string): () => void {
         .eq('user_id', userId)
         .maybeSingle();
 
+      if (encerrado || gpsConfirmado) return;
+
       const cidadeAtual = String(u?.city || '').trim();
       const bairroAtual = String(u?.neighborhood || '').trim();
       const mudouCidade = !cidadeAtual || norm(cidadeAtual) !== norm(end.city);
-      const faltavaBairro = !bairroAtual && !!end.neighborhood;
+      const mudouBairroIp = !!end.neighborhood && norm(bairroAtual) !== norm(end.neighborhood);
+      const distIp =
+        typeof u?.lat === 'number' &&
+        typeof u?.lon === 'number' &&
+        typeof end.lat === 'number' &&
+        typeof end.lon === 'number'
+          ? distanciaMetros(u.lat, u.lon, end.lat, end.lon)
+          : 0;
+      const mudouLonge = distIp > 3000;
 
-      if (!mudouCidade && !faltavaBairro) return;
+      if (!mudouCidade && !mudouBairroIp && !mudouLonge) return;
 
       const patch: Record<string, any> = {
         city: end.city,
         state: end.state || u?.state || null,
+        updated_at: new Date().toISOString(),
       };
 
-      if (mudouCidade) {
-        patch.neighborhood = end.neighborhood || null;
-        if (typeof end.lat === 'number' && typeof end.lon === 'number') {
-          patch.lat = end.lat;
-          patch.lon = end.lon;
-        }
-      } else if (faltavaBairro) {
+      if (end.neighborhood) {
         patch.neighborhood = end.neighborhood;
+      } else if (mudouCidade || mudouLonge) {
+        // Nunca manter bairro antigo quando o usuario mudou para outra regiao/cidade
+        patch.neighborhood = null;
+      }
+
+      if (typeof end.lat === 'number' && typeof end.lon === 'number') {
+        patch.lat = end.lat;
+        patch.lon = end.lon;
       }
 
       const { error } = await (supabase as any).from('users').update(patch).eq('user_id', userId);
@@ -143,25 +195,46 @@ export function iniciarGpsGlobal(userId: string): () => void {
     } catch {}
   };
 
-  if (typeof navigator !== 'undefined' && navigator.geolocation) {
+  const pedirLeituraFresca = (forcar = false) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      void tentarIp();
+      return;
+    }
     navigator.geolocation.getCurrentPosition(
-      (pos: GeolocationPosition) => salvar(pos.coords.latitude, pos.coords.longitude),
+      (pos: GeolocationPosition) => processarPosicao(pos, forcar),
       () => { void tentarIp(); },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
+  };
 
+  // Leitura fresca obrigatoria ao abrir/logar
+  pedirLeituraFresca(true);
+
+  if (typeof navigator !== 'undefined' && navigator.geolocation) {
     watchId = navigator.geolocation.watchPosition(
-      (pos: GeolocationPosition) => salvar(pos.coords.latitude, pos.coords.longitude),
+      (pos: GeolocationPosition) => processarPosicao(pos, false),
       () => { void tentarIp(); },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
     );
-  } else {
-    void tentarIp();
+  }
+
+  // Ao voltar para o app (troca de bairro com o app em segundo plano), força leitura nova
+  const aoVoltarVisivel = () => {
+    if (document.visibilityState === 'visible' && Date.now() - ultimaAtualizacaoMs > 60000) {
+      pedirLeituraFresca(true);
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', aoVoltarVisivel);
   }
 
   return () => {
+    encerrado = true;
     if (watchId !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.clearWatch(watchId);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', aoVoltarVisivel);
     }
   };
 }

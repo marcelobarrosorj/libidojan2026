@@ -75,32 +75,11 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
     };
 
     let watchIdGPS: number | null = null;
-    let ultimaSalva = 0;
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       watchIdGPS = navigator.geolocation.watchPosition(
         (pos) => {
           if (!ativo) return;
-          const lat = pos.coords.latitude;
-          const lon = pos.coords.longitude;
-          const precisao = pos.coords.accuracy || 99999;
-          setMeuPonto({ lat, lon });
-          if (Date.now() - ultimaSalva > 30000 && precisao <= 500 && userId) {
-            ultimaSalva = Date.now();
-            const agoraISO = new Date().toISOString();
-            (supabase as any)
-              .from('users')
-              .update({
-                lat,
-                lon,
-                is_online: true,
-                last_seen: agoraISO,
-                updated_at: agoraISO,
-              })
-              .eq('user_id', userId)
-              .then((r: any) => {
-                if (r && r.error) console.error('SALVA-COORD:', r.error);
-              });
-          }
+          setMeuPonto({ lat: pos.coords.latitude, lon: pos.coords.longitude });
         },
         () => usarBanco(),
         { timeout: 20000, enableHighAccuracy: true, maximumAge: 0 }
@@ -178,8 +157,15 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
       }
     };
     void fetchOperators();
+    const aoAtualizar = () => { void fetchOperators(); };
+    window.addEventListener('profileUpdated', aoAtualizar);
+    window.addEventListener('feedUpdated', aoAtualizar);
     const t = setInterval(() => { void fetchOperators(); }, 15000);
-    return () => clearInterval(t);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('profileUpdated', aoAtualizar);
+      window.removeEventListener('feedUpdated', aoAtualizar);
+    };
   }, [userId]);
 
   return (

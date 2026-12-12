@@ -49,6 +49,24 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
   const [carregandoComentarios, setCarregandoComentarios] = useState<Record<string, boolean>>({});
 
   const meuUid = (currentUser as any)?.user_id || (currentUser as any)?.id || '';
+  const userIdsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    const recarregarAutores = async () => {
+      const ids = userIdsRef.current;
+      if (!ids.length) return;
+      try {
+        const atualizados = await getUsersByIds(ids);
+        setUsers(atualizados);
+      } catch {}
+    };
+    window.addEventListener('profileUpdated', recarregarAutores);
+    window.addEventListener('feedUpdated', recarregarAutores);
+    return () => {
+      window.removeEventListener('profileUpdated', recarregarAutores);
+      window.removeEventListener('feedUpdated', recarregarAutores);
+    };
+  }, []);
 
   useEffect(() => {
     const unsubscribe = getFeedPosts(async (fetchedPosts) => {
@@ -66,7 +84,9 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
         if (p.userId) uniqueUserIds.add(p.userId);
       });
       if (uniqueUserIds.size > 0) {
-        const newUsers = await getUsersByIds(Array.from(uniqueUserIds));
+        const listaIds = Array.from(uniqueUserIds);
+        userIdsRef.current = listaIds;
+        const newUsers = await getUsersByIds(listaIds);
         setUsers(newUsers);
       }
     });
@@ -342,7 +362,11 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
           </div>
         )}
         {postsVisiveis.map((post) => {
-          const author = users.find((u) => u.user_id === post.userId || u.id === post.userId);
+          const authorRaw = users.find((u) => u.user_id === post.userId || u.id === post.userId);
+          const author =
+            post.userId === meuUid && currentUser
+              ? ({ ...(authorRaw || {}), ...currentUser } as User)
+              : authorRaw;
           const isDemo = isDemoId(post.id);
           const ehMeuPost = post.userId === meuUid && !isDemo;
 
