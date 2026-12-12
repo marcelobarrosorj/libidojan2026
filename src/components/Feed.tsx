@@ -418,12 +418,17 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
                 </div>
               </div>
 
-              <div className="relative aspect-square rounded-2xl overflow-hidden mb-4 border border-[var(--libido-border)]">
+              <div
+                className={`relative w-full rounded-2xl overflow-hidden mb-4 border border-[var(--libido-border)] bg-black/50 flex items-center justify-center ${
+                  !isPremium && post.id !== postsVisiveis[0]?.id ? 'min-h-[260px]' : ''
+                }`}
+              >
                 <ProtectedImage
                   currentUser={currentUser}
                   src={post.image || DEFAULT_POST_IMAGE}
                   alt="post content"
-                  className={`w-full h-full object-cover transition-all duration-700 ${
+                  ajuste="contain"
+                  className={`w-full max-h-[75vh] transition-all duration-700 ${
                     !isPremium && post.id !== postsVisiveis[0]?.id ? 'blur-2xl scale-105 pointer-events-none' : ''
                   }`}
                 />

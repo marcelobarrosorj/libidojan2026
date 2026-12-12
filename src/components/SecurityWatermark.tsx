@@ -40,6 +40,9 @@ function partesIdentidade(currentUser?: User | null, identidade?: string): strin
 
   if (partes.length === 0) partes.push('CONTEUDO PROTEGIDO');
   partes.push('LIBIDO APP');
+  const agora = new Date();
+  const pad = (n: number) => (n < 10 ? '0' + n : String(n));
+  partes.push(pad(agora.getDate()) + '/' + pad(agora.getMonth() + 1) + ' ' + pad(agora.getHours()) + ':' + pad(agora.getMinutes()));
 
   return partes;
 }

@@ -27,18 +27,24 @@ export function ProtectedImage({
 }: ProtectedImageProps) {
   const [error, setError] = useState(false);
 
-  // FOTO-FIX: zera o erro quando a URL muda.
-  // Sem isso, o primeiro carregamento que falha deixava o avatar generico
-  // travado para sempre, mesmo depois de a foto real estar disponivel.
   useEffect(() => {
     setError(false);
   }, [src]);
 
+  const cls = String(className || '');
+  const imgClass =
+    ajuste === 'contain'
+      ? (cls.includes('h-full')
+          ? 'w-full h-full block object-contain mx-auto'
+          : 'w-full h-auto max-h-[75vh] block object-contain mx-auto')
+      : 'w-full h-full block object-cover';
+
   return (
     <div
-      className={`relative overflow-hidden ${className || ''}`}
+      className={`relative overflow-hidden select-none ${cls}`}
       style={style}
       data-sensivel={semMarca ? undefined : '1'}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <img
         {...props}
@@ -50,7 +56,7 @@ export function ProtectedImage({
         draggable={false}
         onDragStart={(e) => e.preventDefault()}
         onContextMenu={(e) => e.preventDefault()}
-        className={'w-full h-full block ' + (ajuste === 'contain' ? 'object-contain' : 'object-cover')}
+        className={imgClass}
         style={{
           userSelect: 'none',
           WebkitUserSelect: 'none',
