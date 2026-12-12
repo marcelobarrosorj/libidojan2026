@@ -452,6 +452,7 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
                   src={post.image || DEFAULT_POST_IMAGE}
                   alt="post content"
                   ajuste="contain"
+                  revelarAoSegurar={!!isPremium || post.id === postsVisiveis[0]?.id}
                   className={`w-full max-h-[75vh] transition-all duration-700 ${
                     !isPremium && post.id !== postsVisiveis[0]?.id ? 'blur-2xl scale-105 pointer-events-none' : ''
                   }`}

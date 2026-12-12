@@ -852,13 +852,14 @@ export function Chat({
                       src={msg.text.substring(6)}
                       className="w-[220px] max-h-[300px] object-cover rounded-xl mb-1"
                       alt="foto"
+                      revelarAoSegurar
                     />
                     {msg.fromMe && (
                       <button
                         type="button"
                         onClick={() => deletePhotoForAll(msg)}
                         title="Excluir para os dois"
-                        className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center text-[14px] font-bold hover:bg-red-600 transition-colors"
+                        className="absolute z-30 top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center text-[14px] font-bold hover:bg-red-600 transition-colors"
                       >
                         ×
                       </button>

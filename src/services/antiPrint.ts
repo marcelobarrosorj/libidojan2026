@@ -172,6 +172,7 @@ function instalarEventos(): void {
     }
   }, { capture: true });
 
+  document.addEventListener('touchstart', (e) => { if (e.touches && e.touches.length >= 3) ativarEscudo(2500); }, { capture: true, passive: true });
   window.addEventListener('beforeprint', () => ativarEscudo(3000));
   window.addEventListener('blur', () => ativarEscudo());
   window.addEventListener('pagehide', () => ativarEscudo());
