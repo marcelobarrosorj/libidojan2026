@@ -46,6 +46,7 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
   const [modoVitrine, setModoVitrine] = useState(false);
   const [showCheckin, setShowCheckin] = useState(false);
   const [soOnline, setSoOnline] = useState(false);
+  const [mostrarListaOnline, setMostrarListaOnline] = useState(false);
   const [avisoOnline, setAvisoOnline] = useState<string | null>(null);
 
   const onlineOutros = useMemo(() => operators.filter((u) => isUserOnline(u)).length, [operators]);
@@ -55,23 +56,15 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
     [operators, soOnline, onlineOutros]
   );
 
+  const usuariosOnlineLista = useMemo(
+    () => operators.filter((u) => isUserOnline(u)),
+    [operators]
+  );
+
   const handleToggleOnline = () => {
-    if (soOnline) {
-      setSoOnline(false);
-      setAvisoOnline(null);
-      return;
-    }
-    if (onlineOutros === 0) {
-      setAvisoOnline('Apenas você está online agora. Mantendo todos os perfis visíveis no mapa.');
-      window.setTimeout(() => setAvisoOnline(null), 4500);
-      return;
-    }
-    const onlineComGps = operators.filter((u: any) => isUserOnline(u) && u?.lat != null && u?.lon != null).length;
+    setSoOnline(false);
     setAvisoOnline(null);
-    setSoOnline(true);
-    if (modo === 'mapa' && onlineComGps === 0) {
-      setModo('lista');
-    }
+    setMostrarListaOnline(true);
   };
 
   useEffect(() => {
@@ -310,6 +303,114 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
           </div>
         </div>
       )}
+      {mostrarListaOnline && (
+        <div
+          className="fixed inset-0 z-[950] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+          onClick={() => setMostrarListaOnline(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[80dvh] flex flex-col bg-[var(--libido-surface)] border border-[var(--libido-border)] rounded-3xl overflow-hidden shadow-2xl text-[var(--libido-text)]"
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--libido-border)]">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-green-400 animate-pulse shadow-[0_0_8px_#22c55e]" />
+                <h2 className="text-base font-fraunces font-medium">
+                  Online agora ({onlineCount})
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMostrarListaOnline(false)}
+                className="w-8 h-8 rounded-full bg-[var(--libido-surface-2)] text-[var(--libido-muted)] hover:text-[var(--libido-text)] flex items-center justify-center text-sm font-black"
+                aria-label="Fechar"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-2.5">
+              {userId && (
+                <div className="bg-green-500/10 border border-green-500/30 rounded-2xl p-3 flex items-center gap-3">
+                  <div className="relative w-11 h-11 rounded-full shrink-0">
+                    <div className="w-full h-full rounded-full overflow-hidden border border-green-400/60">
+                      <ProtectedImage
+                        currentUser={currentUser}
+                        src={currentUser?.photo_url || 'https://api.dicebear.com/7.x/avataaars/svg?seed=fallback'}
+                        alt="Você"
+                        className="w-full h-full"
+                        semMarca
+                      />
+                    </div>
+                    <span className="absolute bottom-0 right-0 z-20 w-3.5 h-3.5 rounded-full border-2 border-[var(--libido-bg)] bg-green-500 shadow-[0_0_8px_#22c55e]" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-bold text-[var(--libido-text)] truncate">
+                      {currentUser?.nickname || currentUser?.name || 'Você'} (Você)
+                    </p>
+                    <p className="text-[10px] font-black text-green-400">Online agora</p>
+                    {formatarCidadeBairro(currentUser) && (
+                      <p className="text-[10px] text-[var(--libido-muted)] opacity-80 truncate flex items-center gap-1 mt-0.5">
+                        <MapPin size={10} className="text-[var(--libido-accent)] shrink-0" />
+                        {formatarCidadeBairro(currentUser)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {usuariosOnlineLista.length === 0 ? (
+                <p className="text-xs text-[var(--libido-muted)] text-center py-6">
+                  Nenhum outro usuário online no momento.
+                </p>
+              ) : (
+                usuariosOnlineLista.map((u: any) => {
+                  const localTexto = formatarCidadeBairro(u);
+                  return (
+                    <div
+                      key={String(u.id || u.user_id)}
+                      onClick={() => {
+                        setMostrarListaOnline(false);
+                        navigate?.('viewprofile', { user: u });
+                      }}
+                      className="bg-[var(--libido-surface-2)]/70 border border-[var(--libido-border)] rounded-2xl p-3 flex items-center gap-3 cursor-pointer active:opacity-80 hover:border-[var(--libido-accent)]/50 transition-colors"
+                    >
+                      <div className="relative w-11 h-11 rounded-full shrink-0">
+                        <div className="w-full h-full rounded-full overflow-hidden border border-green-400/50">
+                          <ProtectedImage
+                            currentUser={currentUser}
+                            src={u.photo_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=64'}
+                            alt=""
+                            className="w-full h-full"
+                            semMarca
+                          />
+                        </div>
+                        <span className="absolute bottom-0 right-0 z-20 w-3.5 h-3.5 rounded-full border-2 border-[var(--libido-bg)] bg-green-500 shadow-[0_0_8px_#22c55e]" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-bold text-[var(--libido-text)] truncate">{u.name || u.nickname}</p>
+                        <p className="text-[10px] font-black text-green-400">
+                          Online agora{u.faixa ? ' · ' + u.faixa : ''}
+                        </p>
+                        {localTexto && (
+                          <p className="text-[10px] text-[var(--libido-muted)] opacity-75 truncate flex items-center gap-1 mt-0.5">
+                            <MapPin size={10} className="text-[var(--libido-accent)] shrink-0" />
+                            {localTexto}
+                          </p>
+                        )}
+                      </div>
+                      <span className="px-3 py-2 rounded-xl bg-gradient-to-r from-[var(--libido-accent)] to-[var(--libido-accent-hover)] text-[var(--libido-text)] text-xs font-black uppercase tracking-wide shrink-0">
+                        Ver perfil
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {showCheckin && userId && (
         <CheckinModal userId={userId} currentUser={currentUser} onClose={() => setShowCheckin(false)} />
       )}
