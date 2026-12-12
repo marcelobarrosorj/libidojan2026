@@ -45,6 +45,13 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
   const [meuPonto, setMeuPonto] = useState<{ lat: number; lon: number } | null>(null);
   const [modoVitrine, setModoVitrine] = useState(false);
   const [showCheckin, setShowCheckin] = useState(false);
+  const [soOnline, setSoOnline] = useState(false);
+
+  const onlineCount = useMemo(() => operators.filter((u) => isUserOnline(u)).length, [operators]);
+  const operatorsVisiveis = useMemo(
+    () => (soOnline ? operators.filter((u) => isUserOnline(u)) : operators),
+    [operators, soOnline]
+  );
 
   useEffect(() => {
     let ativo = true;
@@ -109,7 +116,7 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
   }, [currentUser, userId]);
 
   const listaProximos = useMemo(() => {
-    const base = modoVitrine ? filtrarEOrdenarVitrineCasais(operators, currentUser) : operators;
+    const base = modoVitrine ? filtrarEOrdenarVitrineCasais(operatorsVisiveis, currentUser) : operatorsVisiveis;
     return base
       .map((u: any) => {
         const distM =
@@ -130,7 +137,7 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
         if (a.dist !== b.dist) return a.dist - b.dist;
         return a.ordem - b.ordem;
       });
-  }, [operators, meuPonto, modoVitrine, currentUser]);
+  }, [operatorsVisiveis, meuPonto, modoVitrine, currentUser]);
 
   useEffect(() => {
     const fetchOperators = async () => {
@@ -185,9 +192,23 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
           </button>
         </div>
         <div className="flex flex-col items-end gap-1.5">
-          <div className="flex items-center gap-1 bg-[var(--libido-surface-2)] border border-[var(--libido-border)] px-3 py-1.5 rounded-full">
-            <Users size={12} className="text-[var(--libido-accent)]" />
-            <span className="text-[10px] font-black text-[var(--libido-muted)]">{operators.length} ativos</span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSoOnline((v) => !v)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[10px] font-black uppercase tracking-wider transition-all ${
+                soOnline
+                  ? 'bg-green-500/25 border-green-400 text-green-300'
+                  : 'bg-green-500/10 border-green-500/35 text-green-400 hover:bg-green-500/20'
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${onlineCount > 0 ? 'bg-green-400 animate-pulse' : 'bg-neutral-500'}`} />
+              <span>{onlineCount} online</span>
+            </button>
+            <div className="flex items-center gap-1 bg-[var(--libido-surface-2)] border border-[var(--libido-border)] px-2.5 py-1.5 rounded-full">
+              <Users size={12} className="text-[var(--libido-accent)]" />
+              <span className="text-[10px] font-black text-[var(--libido-muted)]">{operators.length} ativos</span>
+            </div>
           </div>
           <div className="flex items-center bg-[var(--libido-surface-2)] border border-[var(--libido-border)] rounded-full p-0.5">
             <button
@@ -207,7 +228,7 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
       </div>
 
       {modo === 'mapa' ? (
-        <RadarMap users={operators} currentUser={currentUser} userId={userId} navigate={navigate} />
+        <RadarMap users={operatorsVisiveis} currentUser={currentUser} userId={userId} navigate={navigate} />
       ) : (
         <div className="flex-1 overflow-y-auto no-scrollbar min-h-0">
           <div className="pb-3">
@@ -242,11 +263,12 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
                         src={p.user.photo_url || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=64'}
                         alt=""
                         className="w-full h-full"
+                        semMarca
                       />
                     </div>
                     <span
-                      className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-[var(--libido-bg)] ${
-                        online ? 'bg-green-500' : 'bg-neutral-500'
+                      className={`absolute bottom-0 right-0 z-20 w-3.5 h-3.5 rounded-full border-2 border-[var(--libido-bg)] ${
+                        online ? 'bg-green-500 shadow-[0_0_8px_#22c55e]' : 'bg-neutral-500'
                       }`}
                     />
                   </div>
