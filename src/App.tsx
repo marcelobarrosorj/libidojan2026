@@ -1,6 +1,7 @@
 import { LandingPage } from './components/LandingPage';
 import { Partners } from './components/Partners';
 import React, { useState, useEffect, useRef } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { getUserById } from './services/users';
 import { supabase } from './services/supabase';
 import { User } from './types';
@@ -24,6 +25,7 @@ import { startPresence, stopPresence } from './services/presence';
 export default function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [isLogin, setIsLogin] = useState(true);
   const [showLanding, setShowLanding] = useState(true);
   const [showPartners, setShowPartners] = useState(false);
@@ -49,14 +51,18 @@ export default function App() {
 
   const blurTimeoutRef = useRef<any>(null);
 
-  // Processa retorno de link de confirmacao (/auth/confirm?token_hash=... ou ?code=...)
+  // Processa retorno de link de confirmacao (/auth/confirm?token_hash=... ou ?code=... ou #error=...)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const hashRaw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
+    const hashParams = new URLSearchParams(hashRaw);
     const temCallback =
       params.has('token_hash') ||
       params.has('code') ||
       params.has('error') ||
       params.has('error_description') ||
+      hashParams.has('error') ||
+      hashParams.has('error_description') ||
       window.location.pathname.replace(/\/+$/, '') === '/auth/confirm';
 
     if (!temCallback || typeof processEmailConfirmationFromUrl !== 'function') return;
@@ -72,6 +78,8 @@ export default function App() {
           setPendingEmailVerification(false);
           if (res.tipo === 'recovery') {
             setRecoveryMode('update');
+            setPassword('');
+            setConfirmPassword('');
             setMsg('Defina sua nova senha abaixo.');
           } else {
             setMsg('E-mail confirmado com sucesso!');
@@ -135,8 +143,12 @@ export default function App() {
     } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode('update');
+        setPassword('');
+        setConfirmPassword('');
         setIsLogin(false);
         setShowLanding(false);
+        setError('');
+        setMsg('Defina sua nova senha abaixo.');
       }
     });
 
@@ -286,12 +298,20 @@ export default function App() {
 
   const register = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setError("");
+    setMsg("");
+
+    if (password.length < 6) {
+      setError("A senha deve ter pelo menos 6 caracteres.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("As senhas não coincidem. Verifique e tente novamente.");
+      return;
+    }
 
     try {
       setAuthLoading(true);
-      setError("");
-      setMsg("");
-
       const res = await signUpWithEmail(email, password);
 
       if (!res.session) {
@@ -315,12 +335,16 @@ export default function App() {
 
   const login = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setError("");
+    setMsg("");
+
+    if (!email.trim() || !password) {
+      setError("Informe seu e-mail e sua senha para entrar.");
+      return;
+    }
 
     try {
       setAuthLoading(true);
-      setError("");
-      setMsg("");
-
       const res = await signInWithEmail(email, password);
 
       setUser({
@@ -336,8 +360,10 @@ export default function App() {
         setPendingEmailVerification(true);
         setError("");
         setMsg("Seu e-mail ainda não foi confirmado. Clique no link enviado ou clique em Reenviar E-mail.");
+      } else if (/invalid login credentials/i.test(m)) {
+        setError('E-mail ou senha incorretos. Se ainda não tem conta com este e-mail, toque em "Criar conta" acima; se já tem conta, use "Esqueci" para redefinir a senha.');
       } else {
-        setError("Não foi possível entrar com estas credenciais. Verifique e-mail/senha ou contate libidoapp@gmail.com.");
+        setError(m || "Não foi possível entrar agora. Tente novamente ou contate libidoapp@gmail.com.");
       }
     } finally {
       setAuthLoading(false);
@@ -424,13 +450,18 @@ export default function App() {
 
   const handlePasswordRecoveryRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAuthLoading(true);
     setError("");
     setMsg("");
 
+    if (!email.trim()) {
+      setError("Informe o e-mail da sua conta.");
+      return;
+    }
+
+    setAuthLoading(true);
     try {
       await resetPasswordForEmail(email);
-      setMsg("Verifique sua caixa de entrada (e o Spam) para o link de redefinição de senha.");
+      setMsg("Enviamos o link de redefinição! Confira sua caixa de entrada e também a pasta de Spam.");
     } catch (err: any) {
       setError(err?.message || "Não foi possível enviar o link de recuperação.");
     } finally {
@@ -440,19 +471,29 @@ export default function App() {
 
   const handlePasswordRecoveryUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAuthLoading(true);
-    if (password !== confirmPassword) {
-      setError('As senhas não coincidem. Verifique e tente novamente.');
-      setAuthLoading(false);
+    setError("");
+    setMsg("");
+
+    if (password.length < 6) {
+      setError('A nova senha deve ter pelo menos 6 caracteres.');
       return;
     }
-    setError("");
+    if (password !== confirmPassword) {
+      setError('As senhas não coincidem. Verifique e tente novamente.');
+      return;
+    }
 
+    setAuthLoading(true);
     try {
       await updatePassword(password);
-      setMsg("Senha atualizada com sucesso. Conecte-se com sua nova senha.");
+      try { await signOutUser(); } catch {}
+      setUser(null);
+      setSupabaseUser(null);
+      setPassword('');
+      setConfirmPassword('');
       setRecoveryMode(null);
       setIsLogin(true);
+      setMsg("Senha atualizada com sucesso! Agora entre com seu e-mail e a nova senha.");
     } catch (err: any) {
       setError(err?.message || "Erro ao salvar nova senha.");
     } finally {
@@ -466,7 +507,7 @@ export default function App() {
         <div className="animate-pulse flex flex-col items-center">
           <div className="mb-4"><Logo size="lg" /></div>
           <div className="text-[10px] text-[var(--libido-muted)] tracking-widest uppercase mt-4">
-            {confirmingLink ? 'Confirmando seu E-mail...' : 'Iniciando Conexão Segura'}
+            {confirmingLink ? 'Validando link de acesso...' : 'Iniciando Conexão Segura'}
           </div>
         </div>
       </div>
@@ -633,11 +674,16 @@ export default function App() {
           setIsLogin(true);
           setShowLanding(false);
           setRecoveryMode(null);
+          setError('');
+          setMsg('');
         }}
         onRegisterClick={() => {
           setIsLogin(false);
           setShowLanding(false);
           setRecoveryMode(null);
+          setConfirmPassword('');
+          setError('');
+          setMsg('');
         }}
         onPartnersClick={() => setShowPartners(true)}
       />
@@ -648,19 +694,56 @@ export default function App() {
     <div className="flex-1 flex flex-col items-center px-5 py-8 min-h-screen bg-[var(--libido-bg)] text-[var(--libido-text)]">
       <div className="w-full max-w-[360px] h-full flex flex-col">
         <div
-          className="mb-12 mt-4 cursor-pointer"
+          className="mb-10 mt-4 cursor-pointer"
           onClick={() => setShowLanding(true)}
         >
           <Logo size="md" />
         </div>
 
+        {!recoveryMode && (
+          <div className="grid grid-cols-2 gap-1.5 p-1 mb-6 rounded-2xl bg-[var(--libido-surface-2)] border border-[var(--libido-border)]">
+            <button
+              type="button"
+              onClick={() => {
+                setIsLogin(true);
+                setError('');
+                setMsg('');
+              }}
+              className={`py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                isLogin
+                  ? 'bg-[var(--libido-accent)] text-black shadow-sm'
+                  : 'text-[var(--libido-muted)] hover:text-[var(--libido-text)]'
+              }`}
+            >
+              Entrar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsLogin(false);
+                setConfirmPassword('');
+                setAceitouAviso(false);
+                setError('');
+                setMsg('');
+              }}
+              className={`py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                !isLogin
+                  ? 'bg-[var(--libido-accent)] text-black shadow-sm'
+                  : 'text-[var(--libido-muted)] hover:text-[var(--libido-text)]'
+              }`}
+            >
+              Criar conta
+            </button>
+          </div>
+        )}
+
         {recoveryMode === 'request' ? (
-          <div className="flex flex-col mb-10">
-            <div className="text-[var(--libido-accent)] text-[10px] font-bold tracking-[0.2em] uppercase mb-4">
+          <div className="flex flex-col mb-8">
+            <div className="text-[var(--libido-accent)] text-[10px] font-bold tracking-[0.2em] uppercase mb-3">
               Recuperação
             </div>
 
-            <h1 className="text-3xl font-fraunces font-medium text-[var(--libido-text)] leading-[1.1] mb-4">
+            <h1 className="text-3xl font-fraunces font-medium text-[var(--libido-text)] leading-[1.1] mb-3">
               Esqueci minha senha
             </h1>
 
@@ -669,12 +752,12 @@ export default function App() {
             </p>
           </div>
         ) : recoveryMode === 'update' ? (
-          <div className="flex flex-col mb-10">
-            <div className="text-[var(--libido-accent)] text-[10px] font-bold tracking-[0.2em] uppercase mb-4">
+          <div className="flex flex-col mb-8">
+            <div className="text-[var(--libido-accent)] text-[10px] font-bold tracking-[0.2em] uppercase mb-3">
               Segurança
             </div>
 
-            <h1 className="text-3xl font-fraunces font-medium text-[var(--libido-text)] leading-[1.1] mb-4">
+            <h1 className="text-3xl font-fraunces font-medium text-[var(--libido-text)] leading-[1.1] mb-3">
               Nova senha
             </h1>
 
@@ -683,12 +766,12 @@ export default function App() {
             </p>
           </div>
         ) : (
-          <div className="flex flex-col mb-10">
-            <div className="text-[var(--libido-accent)] text-[10px] font-bold tracking-[0.2em] uppercase mb-4">
+          <div className="flex flex-col mb-8">
+            <div className="text-[var(--libido-accent)] text-[10px] font-bold tracking-[0.2em] uppercase mb-3">
               Acesso Reservado
             </div>
 
-            <h1 className="text-4xl font-fraunces font-medium text-[var(--libido-text)] leading-[1.1] mb-4">
+            <h1 className="text-3xl font-fraunces font-medium text-[var(--libido-text)] leading-[1.1] mb-3">
               {isLogin
                 ? 'Conecte-se ao que desperta você.'
                 : 'Comece sua jornada discreta.'}
@@ -744,7 +827,11 @@ export default function App() {
             <div className="text-center mt-4">
               <button
                 type="button"
-                onClick={() => setRecoveryMode(null)}
+                onClick={() => {
+                  setRecoveryMode(null);
+                  setError('');
+                  setMsg('');
+                }}
                 className="text-[11px] font-medium tracking-[0.1em] uppercase text-[var(--libido-muted)] hover:text-[var(--libido-text)]"
               >
                 Voltar para Login
@@ -761,13 +848,23 @@ export default function App() {
                 Nova Senha
               </label>
 
-              <input
-                type="password"
-                placeholder="•••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-[var(--libido-surface-2)] border border-[var(--libido-border)] text-[var(--libido-text)] rounded-2xl px-5 py-4 text-sm focus:outline-none focus:border-[var(--libido-accent)] transition-colors"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Mínimo 6 caracteres"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full bg-[var(--libido-surface-2)] border border-[var(--libido-border)] text-[var(--libido-text)] rounded-2xl px-5 pr-12 py-4 text-sm focus:outline-none focus:border-[var(--libido-accent)] transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-[var(--libido-muted)] hover:text-[var(--libido-text)]"
+                  aria-label="Mostrar ou ocultar senha"
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-col gap-2">
@@ -776,8 +873,8 @@ export default function App() {
               </label>
 
               <input
-                type="password"
-                placeholder="********"
+                type={showPassword ? 'text' : 'password'}
+                placeholder="Repita a nova senha"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 className="w-full bg-[var(--libido-surface-2)] border border-[var(--libido-border)] text-[var(--libido-text)] rounded-2xl px-5 py-4 text-sm focus:outline-none focus:border-[var(--libido-accent)] transition-colors"
@@ -820,7 +917,11 @@ export default function App() {
                 {isLogin && (
                   <button
                     type="button"
-                    onClick={() => setRecoveryMode('request')}
+                    onClick={() => {
+                      setRecoveryMode('request');
+                      setError('');
+                      setMsg('');
+                    }}
                     className="text-[9px] font-bold text-[var(--libido-accent)] hover:text-[var(--libido-accent-hover)] uppercase"
                   >
                     Esqueci
@@ -828,14 +929,40 @@ export default function App() {
                 )}
               </div>
 
-              <input
-                type="password"
-                placeholder="•••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-[var(--libido-surface-2)] border border-[var(--libido-border)] text-[var(--libido-text)] rounded-2xl px-5 py-4 text-sm focus:outline-none focus:border-[var(--libido-accent)] transition-colors"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder={isLogin ? '•••••••••' : 'Mínimo 6 caracteres'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full bg-[var(--libido-surface-2)] border border-[var(--libido-border)] text-[var(--libido-text)] rounded-2xl px-5 pr-12 py-4 text-sm focus:outline-none focus:border-[var(--libido-accent)] transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-[var(--libido-muted)] hover:text-[var(--libido-text)]"
+                  aria-label="Mostrar ou ocultar senha"
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
             </div>
+
+            {!isLogin && (
+              <div className="flex flex-col gap-2">
+                <label className="text-[10px] font-bold tracking-[0.15em] uppercase text-[var(--libido-muted)] ml-1">
+                  Confirmar Senha
+                </label>
+
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Repita sua senha"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full bg-[var(--libido-surface-2)] border border-[var(--libido-border)] text-[var(--libido-text)] rounded-2xl px-5 py-4 text-sm focus:outline-none focus:border-[var(--libido-accent)] transition-colors"
+                />
+              </div>
+            )}
 
             {!isLogin && (
               <div className="bg-[var(--libido-surface-2)] border border-[var(--libido-accent)]/40 rounded-2xl p-4 flex flex-col gap-2 mb-2">
@@ -881,6 +1008,7 @@ export default function App() {
             <button
               onClick={() => {
                 setIsLogin(!isLogin);
+                setConfirmPassword('');
                 setAceitouAviso(false);
                 setError("");
                 setMsg("");
