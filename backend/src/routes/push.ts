@@ -13,7 +13,7 @@ function limpar(v: any): string {
 
 const SUPABASE_URL='https://hkuwlazwtxwfffnpgfdd.supabase.co';
 const SERVICE_KEY='sb_publishable_jnteoNon4vEhWscOanGZDw_i6NGG6fI';
-const SECRET = limpar(process.env.PUSH_WEBHOOK_SECRET);
+const SECRET = '';
 const VAPID_PUBLIC = limpar(process.env.VAPID_PUBLIC_KEY);
 const VAPID_PRIVATE = limpar(process.env.VAPID_PRIVATE_KEY);
 const ORIGEM = "https://www.libidoapp.com.br";
