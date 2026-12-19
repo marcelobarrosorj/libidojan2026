@@ -305,9 +305,8 @@ export const getPlans = async (
   res: Response
 ) => {
   try {
-    const { getAdminSupabase } =
-      await import('../config/supabase.js');
-    const supabase = getAdminSupabase();
+    const { createClient } = await import('@supabase/supabase-js');
+    const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!);
     const { data, error } = await supabase
       .from('subscription_plans')
       .select('id, name, price, duration_days')
