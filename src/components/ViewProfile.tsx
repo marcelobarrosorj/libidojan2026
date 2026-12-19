@@ -411,7 +411,7 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
             <div className="grid grid-cols-3 gap-2">
               {userPhotos.map((imgUrl: string, idx: number) => (
                 <div key={idx} className="aspect-square rounded-xl overflow-hidden border border-[var(--libido-border)] relative">
-                  <ProtectedImage currentUser={currentUser} src={imgUrl} alt="gallery" onClick={() => { if (isPremium || idx === 0) setGalleryViewerIndex(idx); }} className={`w-full h-full ${!isPremium && idx > 0 ? 'blur-lg' : ''}`} />
+                  <ProtectedImage currentUser={currentUser} revelarAoSegurar={!!isPremium || idx === 0} src={imgUrl} alt="gallery" onClick={() => { if (isPremium || idx === 0) setGalleryViewerIndex(idx); }} className={`w-full h-full ${!isPremium && idx > 0 ? 'blur-lg' : ''}`} />
                   {!isPremium && idx > 0 && (
                     <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                       <Lock size={14} className="text-[var(--libido-accent)]" />
