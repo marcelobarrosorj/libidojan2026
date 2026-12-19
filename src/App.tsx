@@ -134,7 +134,32 @@ export default function App() {
     });
     return () => {
       try { promoData?.subscription?.unsubscribe(); } catch (ePromo3) { console.error(ePromo3); }
+  };
+}, []);
+  // CONVITE-APP: resgata convite premium pendente quando ha sessao
+  useEffect(() => {
+    let feito = false;
+    const tentarConvite = async () => {
+      if (feito) return;
+      try {
+        const m = window.location.pathname.match(/\/invite\/([A-Za-z0-9\-_]+)/);
+        const q = new URLSearchParams(window.location.search);
+        const code = (m && m[1]) || q.get('convite') || q.get('invite') || localStorage.getItem('libido_pending_invite');
+        if (!code) return;
+        const { data } = await supabase.auth.getSession();
+        if (!data?.session?.user) return;
+        feito = true;
+        const { data: r, error } = await (supabase as any).rpc('resgatar_convite', { p_code: code.trim().toUpperCase() });
+        localStorage.removeItem('libido_pending_invite');
+        if (!error && r && r.ok) { alert('Convite resgatado! Premium ativado com sucesso.'); window.location.reload(); }
+        else if (r && r.erro === 'codigo_esgotado') alert('Este convite ja foi utilizado.');
+      } catch (e) { console.error('CONVITE-APP', e); }
     };
+    const { data: sub } = supabase.auth.onAuthStateChange(() => { tentarConvite(); });
+    tentarConvite();
+    const iv = setInterval(tentarConvite, 5000);
+    const to = setTimeout(() => clearInterval(iv), 120000);
+    return () => { try { sub?.subscription?.unsubscribe(); } catch {} clearInterval(iv); clearTimeout(to); };
   }, []);
 
   useEffect(() => {
