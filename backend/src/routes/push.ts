@@ -11,8 +11,8 @@ function limpar(v: any): string {
     .replace(/[\s\u200B-\u200D\uFEFF]/g, "");
 }
 
-const SUPABASE_URL = limpar(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL);
-const SERVICE_KEY = limpar(process.env.SUPABASE_SERVICE_ROLE_KEY);
+const SUPABASE_URL='https://hkuwlazwtxwfffnpgfdd.supabase.co';
+const SERVICE_KEY='sb_publishable_jnteoNon4vEhWscOanGZDw_i6NGG6fI';
 const SECRET = limpar(process.env.PUSH_WEBHOOK_SECRET);
 const VAPID_PUBLIC = limpar(process.env.VAPID_PUBLIC_KEY);
 const VAPID_PRIVATE = limpar(process.env.VAPID_PRIVATE_KEY);
@@ -87,11 +87,7 @@ router.post("/", async (req: any, res: any) => {
       return res.status(200).json({ ok: false, motivo: "sem receiver_id", chaves: Object.keys(corpo) });
     }
 
-    const r = await fetch(
-      urlBase() + "/rest/v1/push_subscriptions?user_id=eq." +
-        encodeURIComponent(destinatario) + "&select=endpoint,p256dh,auth",
-      { headers: cabecalhos() as any }
-    );
+    const r = await fetch(urlBase()+'/rest/v1/rpc/push_inscricoes', {method:'POST', headers:{...cabecalhos(),'Content-Type':'application/json'} as any, body: JSON.stringify({p_user:destinatario})});
 
     if (!r.ok) {
       let detalhe = "";
