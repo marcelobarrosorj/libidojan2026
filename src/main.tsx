@@ -7,7 +7,6 @@ import './index.css';
 import './services/locationTracker';
 import './services/alertasSonoros';
 import './services/push';
-import './services/pushOff';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
