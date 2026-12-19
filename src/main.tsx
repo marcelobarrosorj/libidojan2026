@@ -65,6 +65,8 @@ document.addEventListener('dragstart', (e) => {
     };
     supabase.auth.onAuthStateChange(() => { tentar(); });
     tentar();
+        // PIN unlock nao dispara auth change: tenta por ate 2 min
+        let n = 0; const iv = setInterval(() => { n++; if (resgatado || n > 24) { clearInterval(iv); return; } tentar(); }, 5000);
   } catch (e) {
     console.error('CONVITE-AUTO:', e);
   }
