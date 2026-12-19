@@ -10,13 +10,6 @@ function avisar(msg: string) {
   console.warn('PUSH: ' + msg);
   if (jaAvisou) return;
   jaAvisou = true;
-  try {
-    if (typeof window !== 'undefined') {
-      window.setTimeout(function () {
-        try { window.alert('PUSH -> ' + msg); } catch (e) { console.error(e); }
-      }, 2000);
-    }
-  } catch (e) { console.error(e); }
 }
 
 export function lerStatusPush(): string {
