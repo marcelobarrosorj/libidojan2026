@@ -70,10 +70,12 @@ function escutarMensagens(): void {
           if (!linha) return;
           const de = linha.sender_id || linha.de_id || linha.from_user || null;
           if (meuId && de && de === meuId) return;
-          const chave = String(linha.id || linha.message_id || Math.random());
-          if (jaTocados[chave]) return;
-          jaTocados[chave] = true;
-          tocarMensagem();
+        const para = linha.receiver_id || null; if (meuId && para && para !== meuId) return;
+        const chave = String(linha.id || linha.message_id || Math.random());
+        if (jaTocados[chave]) return;
+        jaTocados[chave] = true;
+        tocarMensagem();
+        mostrarAviso('Nova mensagem','Você recebeu uma mensagem no Libido'); try{navigator.vibrate && navigator.vibrate([200,100,200]);}catch{} try{if(typeof Notification!=='undefined' && Notification.permission==='granted' && document.hidden){ new Notification('Libido',{body:'Você recebeu uma nova mensagem'}); }}catch{}
         }
       )
       .subscribe();
