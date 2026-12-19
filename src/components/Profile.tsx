@@ -646,6 +646,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
                   currentUser={currentUser}
                   src={imgUrl}
                   alt="gallery"
+                  revelarAoSegurar={!!isPremium || idx === 0}
                   onClick={() => setActivePhotoIndex(idx)}
                   className={`w-full h-full object-cover transition-transform duration-300 cursor-pointer hover:scale-105 ${!isPremium && idx > 0 ? 'blur-md pointer-events-none' : ''}`}
                 />
