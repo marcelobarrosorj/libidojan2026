@@ -306,7 +306,7 @@ export const getPlans = async (
 ) => {
   try {
     const { createClient } = await import('@supabase/supabase-js');
-    const supabase = createClient(process.env.SUPABASE_URL || 'https://hkuwlazwtxwfffnpgfdd.supabase.co', process.env.SUPABASE_ANON_KEY || 'sb_publishable_jnteoNon4vEhWscOanGZDw_i6NGG6fI');
+    const supabase = createClient('https://hkuwlazwtxwfffnpgfdd.supabase.co','sb_publishable_jnteoNon4vEhWscOanGZDw_i6NGG6fI');
     const { data, error } = await supabase
       .from('subscription_plans')
       .select('id, name, price, duration_days')
