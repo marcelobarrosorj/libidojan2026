@@ -306,13 +306,14 @@ export const getPlans = async (
 ) => {
   try {
     const { createClient } = await import('@supabase/supabase-js');
-    const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_ANON_KEY!);
+    const supabase = createClient(process.env.SUPABASE_URL || 'https://hkuwlazwtxwfffnpgfdd.supabase.co', process.env.SUPABASE_ANON_KEY || 'sb_publishable_jnteoNon4vEhWscOanGZDw_i6NGG6fI');
     const { data, error } = await supabase
       .from('subscription_plans')
       .select('id, name, price, duration_days')
       .eq('active', true)
       .order('price', { ascending: true });
     if (error) {
+      console.error('getPlans', error.message);
       return res.status(500).json({ error: 'Erro interno.' });
     }
     return res.status(200).json({ plans: data });
