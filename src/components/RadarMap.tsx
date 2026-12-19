@@ -81,7 +81,7 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       watchIdGPS = navigator.geolocation.watchPosition(
         (pos) => {
-          if (ativo) setMeuPonto({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+          if (ativo && (pos.coords.accuracy <= 500 || !meuPontoRef.current)) setMeuPonto({ lat: pos.coords.latitude, lon: pos.coords.longitude });
         },
         () => usarBanco(),
         { timeout: 20000, enableHighAccuracy: true, maximumAge: 0 }
