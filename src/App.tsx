@@ -50,6 +50,7 @@ export default function App() {
   const [aceitouAviso, setAceitouAviso] = useState(false);
 
   const blurTimeoutRef = useRef<any>(null);
+  useEffect(() => { setShowPassword(false); }, [isLogin, showLanding, recoveryMode]);
 
   // Processa retorno de link de confirmacao (/auth/confirm?token_hash=... ou ?code=... ou #error=...)
   useEffect(() => {
