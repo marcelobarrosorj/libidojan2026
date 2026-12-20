@@ -12,6 +12,7 @@ import { checkUserPremium } from '../services/premium';
 import { iniciarGpsGlobal } from '../services/gpsGlobal';
 import { iniciarNotificacoesGlobais } from '../services/notificacoesGlobais';
 import { iniciarInstalarApp } from '../instalarApp';
+import { AmigoOnlineToast } from './AmigoOnlineToast';
 
 interface AppCoreProps {
   userId?: string;
@@ -168,6 +169,10 @@ export function AppCore({
   return (
     <AppShell>
       <SecurityWatermark currentUser={currentUser} local={false} />
+      <AmigoOnlineToast
+        userId={userId}
+        onAbrirChat={(peerId) => navigate('chat', { user: { user_id: peerId, id: peerId } })}
+      />
 
       {showNav && (
         <div className="flex-none bg-[var(--libido-bg)] border-b border-[var(--libido-border)] relative z-50">

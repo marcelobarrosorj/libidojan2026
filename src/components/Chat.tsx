@@ -13,6 +13,7 @@ import {
   Trash2,
   X,
   User as UserIcon,
+  Reply,
 } from "lucide-react";
 import { User, Message } from "../types";
 import { ProtectedImage } from "./ProtectedImage";
@@ -39,6 +40,7 @@ import { playMessageSound } from "../services/sounds";
 import { supabase } from "../services/supabase";
 import { dedupeMensagens } from "../utils/dedupe";
 import { isUserOnline, formatarTempoOffline } from "../utils/presenceText";
+import { montarComCitacao, parseCitacao, textoSemCitacao } from "../utils/citacao";
 
 interface ChatProps {
   user?: User;
@@ -87,7 +89,8 @@ function MessageStatus({ status }: { status: string }) {
   return null;
 }
 
-const previewFor = (t: string, fromId?: string, meId?: string) => {
+const previewFor = (bruto: string, fromId?: string, meId?: string) => {
+  const t = textoSemCitacao(bruto);
   if (t === "[FOTO-REMOVIDA]") return "Foto removida";
   if (t === "[FOTO1X-VISTA]")
     return fromId && meId && fromId === meId ? "Mensagem aberta" : "Foto visualizada";
@@ -157,6 +160,9 @@ export function Chat({
   const [menuMsg, setMenuMsg] = useState<ChatMessage | null>(null);
   const [menuConversaAberto, setMenuConversaAberto] = useState(false);
   const [avatarZoomUrl, setAvatarZoomUrl] = useState<string | null>(null);
+  const [citando, setCitando] = useState<ChatMessage | null>(null);
+  const [arrasto, setArrasto] = useState<{ id: string; dx: number } | null>(null);
+  const toqueRef = useRef<{ x: number; y: number; id: string; timer: any } | null>(null);
 
   const recarregarConversas = useCallback(async () => {
     if (!userId) return;
@@ -246,6 +252,7 @@ export function Chat({
 
   const voltarParaLista = () => {
     alvoAplicado.current = null;
+    setCitando(null);
     setMenuMsg(null);
     setMenuConversaAberto(false);
     setAvatarZoomUrl(null);
@@ -507,6 +514,59 @@ export function Chat({
       status: (m.status as any) || "sent",
     }));
 
+  const trechoParaCitar = (msg: ChatMessage): string => {
+    const corpo = textoSemCitacao(msg.text);
+    if (corpo.startsWith("[FOTO1X]")) return "Foto (1x)";
+    if (corpo.startsWith("[FOTO]")) return "Foto";
+    if (corpo === "[FOTO-REMOVIDA]") return "Foto removida";
+    if (corpo === "[FOTO1X-VISTA]") return "Foto visualizada";
+    return corpo;
+  };
+
+  const responderA = (msg: ChatMessage) => {
+    setMenuMsg(null);
+    setCitando(msg);
+    try { navigator.vibrate?.(15); } catch {}
+  };
+
+  // Arrastar para a direita (swipe) ou segurar (long-press) para responder.
+  const aoTocarMensagem = (msg: ChatMessage) => ({
+    onTouchStart: (e: any) => {
+      const t = e.touches[0];
+      const ehFoto = textoSemCitacao(msg.text).startsWith("[FOTO]");
+      const timer = ehFoto
+        ? null
+        : setTimeout(() => responderA(msg), 550);
+      toqueRef.current = { x: t.clientX, y: t.clientY, id: msg.id, timer };
+    },
+    onTouchMove: (e: any) => {
+      const ini = toqueRef.current;
+      if (!ini || ini.id !== msg.id) return;
+      const t = e.touches[0];
+      const dx = t.clientX - ini.x;
+      const dy = Math.abs(t.clientY - ini.y);
+      if (dx > 8 && dx > dy) {
+        if (ini.timer) { clearTimeout(ini.timer); ini.timer = null; }
+        setArrasto({ id: msg.id, dx: Math.min(dx, 72) });
+      } else if (dy > 12 && ini.timer) {
+        clearTimeout(ini.timer);
+        ini.timer = null;
+      }
+    },
+    onTouchEnd: () => {
+      const ini = toqueRef.current;
+      if (ini?.timer) clearTimeout(ini.timer);
+      toqueRef.current = null;
+      if (arrasto && arrasto.id === msg.id && arrasto.dx >= 48) responderA(msg);
+      setArrasto(null);
+    },
+    onTouchCancel: () => {
+      if (toqueRef.current?.timer) clearTimeout(toqueRef.current.timer);
+      toqueRef.current = null;
+      setArrasto(null);
+    },
+  });
+
   const verificarAcessoEnvio = (): boolean => {
     if (isPremium !== false) return true;
     const _u: any = (currentUser as any) || {};
@@ -525,8 +585,16 @@ export function Chat({
   const handleSend = async () => {
     if (!messageInput.trim() || !activeChat || !userId) return;
     if (!verificarAcessoEnvio()) return;
-    const text = messageInput;
+    const nomeCitado = citando
+      ? citando.fromMe
+        ? "Você"
+        : activeChatContact?.name || "Contato"
+      : "";
+    const text = citando
+      ? montarComCitacao({ nome: nomeCitado, texto: trechoParaCitar(citando) }, messageInput)
+      : messageInput;
     setMessageInput("");
+    setCitando(null);
     await sendMessage({
       from: userId,
       to: activeChat,
@@ -761,9 +829,14 @@ export function Chat({
             </span>
           </div>
 
-          {dedupeMensagens(activeChatMessages).map((msg) => (
+          {dedupeMensagens(activeChatMessages).map((msg) => {
+            const { citacao, corpo: texto } = parseCitacao(msg.text);
+            const dxArrasto = arrasto && arrasto.id === msg.id ? arrasto.dx : 0;
+            return (
             <div
               key={msg.id}
+              {...aoTocarMensagem(msg)}
+              style={dxArrasto ? { transform: `translateX(${dxArrasto}px)` } : undefined}
               onContextMenu={(e) => {
                 e.preventDefault();
                 setMenuMsg(msg);
@@ -772,6 +845,11 @@ export function Chat({
                 msg.fromMe ? "justify-end" : "justify-start"
               } w-full group`}
             >
+              {dxArrasto > 12 && (
+                <span className="flex items-center justify-center w-7 h-7 rounded-full bg-[var(--libido-accent)] text-black shrink-0">
+                  <Reply size={14} />
+                </span>
+              )}
               {msg.fromMe && (
                 <button
                   type="button"
@@ -791,7 +869,17 @@ export function Chat({
                     : "bg-[#26262e] rounded-bl-md"
                 }`}
               >
-                {msg.text === "[FOTO1X]" ? (
+                {citacao && (
+                  <div className="mb-1.5 rounded-xl bg-black/30 border-l-4 border-[var(--libido-accent)] px-2.5 py-1.5 max-w-full">
+                    <p className="text-[11px] font-bold text-[var(--libido-accent)] truncate">
+                      {citacao.nome}
+                    </p>
+                    <p className="text-[12px] text-[var(--libido-text)]/70 truncate">
+                      {citacao.texto}
+                    </p>
+                  </div>
+                )}
+                {texto === "[FOTO1X]" ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -805,18 +893,18 @@ export function Chat({
                   >
                     {msg.viewed ? "Foto visualizada" : "Foto (1x)"}
                   </button>
-                ) : msg.text === "[FOTO-REMOVIDA]" ? (
+                ) : texto === "[FOTO-REMOVIDA]" ? (
                   <p className="italic text-[var(--libido-muted)] text-[13px] py-1">
                     Foto removida
                   </p>
-                ) : msg.text === "[FOTO1X-VISTA]" ? (
+                ) : texto === "[FOTO1X-VISTA]" ? (
                   <div className="flex items-center gap-2 py-1">
                     <EyeOff size={16} className="text-[var(--libido-muted)] flex-shrink-0" />
                     <p className="italic text-[var(--libido-muted)] text-[13px]">
                       {msg.fromMe ? "Mensagem aberta" : "Foto visualizada"}
                     </p>
                   </div>
-                ) : msg.text.startsWith("[FOTO1X]") ? (
+                ) : texto.startsWith("[FOTO1X]") ? (
                   msg.fromMe ? (
                     <div className="w-[220px] h-[140px] rounded-xl mb-1 bg-black/30 border border-white/10 flex flex-col items-center justify-center gap-1">
                       <span className="text-[var(--libido-muted)] text-[13px] font-bold">
@@ -845,11 +933,11 @@ export function Chat({
                       </span>
                     </button>
                   )
-                ) : msg.text.startsWith("[FOTO]") ? (
+                ) : texto.startsWith("[FOTO]") ? (
                   <div className="relative">
                     <ProtectedImage
                       currentUser={currentUser}
-                      src={msg.text.substring(6)}
+                      src={texto.substring(6)}
                       className="w-[220px] max-h-[300px] object-cover rounded-xl mb-1"
                       alt="foto"
                       revelarAoSegurar
@@ -870,7 +958,7 @@ export function Chat({
                     className="text-[var(--libido-text)]/95 leading-relaxed break-words whitespace-pre-wrap"
                     style={{ fontSize: `${fontSize}px` }}
                   >
-                    {msg.text}
+                    {texto}
                   </p>
                 )}
 
@@ -898,7 +986,8 @@ export function Chat({
                 </button>
               )}
             </div>
-          ))}
+            );
+          })}
 
           {midiaAberta && (
             <MidiaUnica messageId={midiaAberta} onFechar={() => setMidiaAberta(null)} />
@@ -910,6 +999,27 @@ export function Chat({
             </div>
           )}
         </div>
+
+        {citando && (
+          <div className="flex-none flex items-center gap-2 px-3 py-2 bg-[var(--libido-surface-2)] border-t border-[var(--libido-border)]">
+            <div className="flex-1 min-w-0 rounded-xl bg-black/30 border-l-4 border-[var(--libido-accent)] px-3 py-1.5">
+              <p className="text-[11px] font-bold text-[var(--libido-accent)] truncate">
+                {citando.fromMe ? "Você" : activeChatContact.name}
+              </p>
+              <p className="text-[12px] text-[var(--libido-muted)] truncate">
+                {trechoParaCitar(citando)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCitando(null)}
+              aria-label="Cancelar resposta citada"
+              className="w-8 h-8 flex items-center justify-center rounded-full text-[var(--libido-muted)] hover:text-[var(--libido-text)] shrink-0"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
 
         {/* CAMPO DE ENVIO */}
         <div className="flex-none flex items-center gap-2 px-2 py-2 bg-[var(--libido-bg)] border-t border-[var(--libido-border)] w-full">
@@ -990,6 +1100,19 @@ export function Chat({
                 </button>
               </div>
               <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => responderA(menuMsg)}
+                  className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-[var(--libido-accent)]/15 hover:bg-[var(--libido-accent)]/25 border border-[var(--libido-accent)]/40 text-left transition-all"
+                >
+                  <Reply size={16} className="text-[var(--libido-accent)] shrink-0" />
+                  <span>
+                    <span className="block text-[13px] font-semibold">Responder</span>
+                    <span className="block text-[11px] text-neutral-400">
+                      Citar esta mensagem na resposta
+                    </span>
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={() => handleConfirmarApagarMsg("mim")}
