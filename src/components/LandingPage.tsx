@@ -32,7 +32,7 @@ export function LandingPage({ onLoginClick, onRegisterClick, onPartnersClick }: 
     },
     {
       q: "O Libido é gratuito?",
-      a: "O cadastro e parte da experiência podem ser acessados gratuitamente. Recursos adicionais estão disponíveis por meio do Libido Premium."
+      a: "Sim. No primeiro cadastro, você ganha 36 horas grátis de Libido Premium. Depois, pode continuar com a Diária 24h por R$ 9,90 ou o Plano Mensal de 30 dias por R$ 49,90, pagos via Pix, sem fidelidade e sem cobrança automática."
     }
   ];
 
@@ -65,7 +65,7 @@ export function LandingPage({ onLoginClick, onRegisterClick, onPartnersClick }: 
           <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); const btns = Array.from(document.querySelectorAll("button, a")); const target = btns.find(b => b.textContent && b.textContent.match(/entrar|login|cadastre-se/i) && !b.textContent.includes("GRATUITA")); if(target) { (target as HTMLElement).click(); } else { window.dispatchEvent(new CustomEvent("libido-auth-open")); } }} className="bg-[#d86b3f] hover:bg-[#e87b4f] text-black px-6 py-3 rounded-xl font-black shadow-[0_0_15px_rgba(216,107,63,0.4)] inline-block uppercase tracking-wider mt-2 mb-1 relative z-50 cursor-pointer transition-all active:scale-95">CRIAR CONTA GRATUITA</button>
         </p>
         <p className="text-[10px] md:text-xs font-bold uppercase tracking-widest text-[var(--libido-muted)] mb-8">
-          <span className="text-[#9ca3af] font-medium text-[11px]">Navegação gratuita. Ganhe acesso VIP ao verificar sua identidade.</span>
+          <span className="text-[#9ca3af] font-medium text-[11px]">36 horas grátis no primeiro cadastro. Sem cartão, sem fidelidade.</span>
         </p>
       <p className="text-xs md:text-sm text-[var(--libido-muted)] mb-8">
         Dados protegidos · Denúncia em 1 toque
@@ -139,7 +139,7 @@ export function LandingPage({ onLoginClick, onRegisterClick, onPartnersClick }: 
           </p>
 
           <div id="premium-section" className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-8 text-left mx-auto w-full max-w-2xl">
-            <div className="bg-[var(--libido-bg)] border border-[var(--libido-border)] rounded-2xl p-6 flex flex-col">
+            <button type="button" onClick={onRegisterClick} className="bg-[var(--libido-bg)] border border-[var(--libido-border)] rounded-2xl p-6 flex flex-col text-left cursor-pointer">
               <h3 className="text-lg font-bold text-[var(--libido-text)] mb-1 text-center">Diária 24h</h3>
               <p className="text-xs text-[var(--libido-muted)] text-center mb-3">Pague só pelo dia que usar</p>
               <div className="text-4xl font-fraunces font-medium text-[var(--libido-accent)] mb-2 text-center">R$ 9,90</div>
@@ -149,9 +149,9 @@ export function LandingPage({ onLoginClick, onRegisterClick, onPartnersClick }: 
                 <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Grupos privados</li>
                 <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Conteúdo sem paywall</li>
               </ul>
-            </div>
+            </button>
 
-            <div className="bg-[var(--libido-bg)] border-2 border-[var(--libido-accent)]/60 rounded-2xl p-6 flex flex-col relative">
+            <button type="button" onClick={onRegisterClick} className="bg-[var(--libido-bg)] border-2 border-[var(--libido-accent)]/60 rounded-2xl p-6 flex flex-col relative text-left cursor-pointer">
               <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-[var(--libido-accent)] text-black text-[10px] font-black uppercase tracking-wider">
                 Mais vantajoso
               </span>
@@ -164,11 +164,11 @@ export function LandingPage({ onLoginClick, onRegisterClick, onPartnersClick }: 
                 <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Grupos privados</li>
                 <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[var(--libido-gold)]" /> Conteúdo sem paywall</li>
               </ul>
-            </div>
+            </button>
           </div>
 
-          <button onClick={() => document.getElementById('premium-section')?.scrollIntoView({ behavior: 'smooth' })} className="bg-[var(--libido-bg)] border border-[var(--libido-accent)]/50 text-[var(--libido-text)] font-bold py-4 px-8 rounded-[16px] text-sm transition-all hover:bg-[var(--libido-surface)] inline-flex items-center gap-2">
-            Conhecer o Premium
+          <button type="button" onClick={onRegisterClick} className="bg-[var(--libido-bg)] border border-[var(--libido-accent)]/50 text-[var(--libido-text)] font-bold py-4 px-8 rounded-[16px] text-sm transition-all hover:bg-[var(--libido-surface)] inline-flex items-center gap-2">
+            Começar com 36 horas grátis
           </button>
 
           <p className="text-[10px] text-[var(--libido-muted)] opacity-60 mt-6 max-w-sm mx-auto">
