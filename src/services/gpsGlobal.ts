@@ -1,9 +1,16 @@
 import { supabase } from './supabase';
 import { obterLocalizacaoPorCoordenadas, obterLocalizacaoPorIP } from './localizacao';
 
-const GEO_CACHE_KEY = 'libido_geo_cache_v4';
+const GEO_CACHE_KEY = 'libido_geo_cache_v5';
 const DISTANCIA_MUDANCA_M = 100;
 const INTERVALO_RECHECK_MS = 3 * 60 * 1000;
+// Leitura grossa (rede/celula, km de erro) nunca grava cidade/bairro no perfil:
+// era ela que deixava a localizacao errada em "quem esta online".
+// Mesmo limiar ja usado no RadarMap.
+export const PRECISAO_MAXIMA_M = 500;
+export function precisaoAceitavel(precisao: number): boolean {
+  return Number.isFinite(precisao) && precisao > 0 && precisao <= PRECISAO_MAXIMA_M;
+}
 
 function distanciaMetros(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371000;
@@ -25,6 +32,7 @@ function limparCachesAntigos() {
     localStorage.removeItem('libido_geo_cache_v1');
     localStorage.removeItem('libido_geo_cache_v2');
     localStorage.removeItem('libido_geo_cache_v3');
+    localStorage.removeItem('libido_geo_cache_v4');
   } catch {}
 }
 
@@ -100,7 +108,10 @@ export function iniciarGpsGlobal(userId: string): () => void {
     const precisao = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 99999;
 
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
-    if (gpsConfirmado && melhorPrecisao <= 200 && precisao > 1500 && !forcar) return;
+    // Sem precisao minima nao grava nada e nao marca GPS como confirmado:
+    // o watch continua ate chegar leitura precisa. Forcar (abertura/volta
+    // a tela) tambem nao aceita leitura grossa.
+    if (!precisaoAceitavel(precisao)) return;
 
     const agora = Date.now();
     const dist =
@@ -159,9 +170,11 @@ export function iniciarGpsGlobal(userId: string): () => void {
       // so preenche se o perfil ainda nao tiver cidade ou se estiver com nome generico de regiao.
       if (cidadeAtual && !cidadeCorrompida) return;
 
+      // IP nunca grava coordenada (centro da cidade da operadora vira
+      // "localizacao" falsa no radar); so preenche cidade/UF vazia.
       const { error } = await (supabase as any).rpc('atualizar_localizacao_usuario', {
-        p_lat: u?.lat == null && typeof end.lat === 'number' ? end.lat : null,
-        p_lon: u?.lon == null && typeof end.lon === 'number' ? end.lon : null,
+        p_lat: null,
+        p_lon: null,
         p_city: end.city,
         p_neighborhood: null,
         p_state: end.state || u?.state || null,
