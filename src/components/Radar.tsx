@@ -92,6 +92,8 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
       watchIdGPS = navigator.geolocation.watchPosition(
         (pos) => {
           if (!ativo) return;
+          // Mesmo gate do mapa/gpsGlobal: leitura grossa nao move o ponto.
+          if (!(pos.coords.accuracy > 0 && pos.coords.accuracy <= 500)) return;
           setMeuPonto({ lat: pos.coords.latitude, lon: pos.coords.longitude });
         },
         () => usarBanco(),

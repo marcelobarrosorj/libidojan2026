@@ -51,6 +51,15 @@ export function SearchScreen(props: any) {
 
   useEffect(() => {
     void carregarPerfis();
+    // GPS grava cidade/bairro depois que a tela abre; sem recarregar,
+    // "quem esta online" mostra a localizacao antiga a sessao inteira.
+    const recarregar = () => { void carregarPerfis(); };
+    window.addEventListener('profileUpdated', recarregar);
+    window.addEventListener('feedUpdated', recarregar);
+    return () => {
+      window.removeEventListener('profileUpdated', recarregar);
+      window.removeEventListener('feedUpdated', recarregar);
+    };
   }, [carregarPerfis]);
 
   const normalizar = (v: any) =>
