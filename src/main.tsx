@@ -73,35 +73,62 @@ document.addEventListener('dragstart', (e) => {
 
 
 
-// AFILIADO-TRACKING (Item 11): captura links de criadoras (ex: /bibi, ?ref=bibi, ?promo=MAIS18)
+// AFILIADO-TRACKING: captura links de parceiros (ex: /mais18, ?ref=mais18).
+// Slug so e guardado/gravado se for parceiro cadastrado e ativo no servidor;
+// slug invalido nao trava o usuario e erro de rede nao apaga a atribuicao.
 (async () => {
   try {
     const rotasReservadas = new Set(['', 'login', 'register', 'invite', 'admin', 'parceiros', 'partners', 'radar', 'chat', 'feed', 'profile']);
     const seg = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0] || '';
     const params = new URLSearchParams(window.location.search);
     const refParam = params.get('ref') || params.get('afiliado') || params.get('promo') || '';
-    const slugDetectado = refParam || (!rotasReservadas.has(seg.toLowerCase()) ? seg : '');
+    const slugDetectado = (refParam || (!rotasReservadas.has(seg.toLowerCase()) ? seg : '')).toLowerCase();
+    const { supabase } = await import('./services/supabase');
 
-    if (slugDetectado && /^[A-Za-z0-9_\-]{2,40}$/.test(slugDetectado)) {
-      localStorage.setItem('libido_affiliate_ref', slugDetectado.toLowerCase());
+    const slugValido = async (slug: string): Promise<boolean | null> => {
+      // null = nao deu para validar (rede/servidor); nao descartar por isso.
+      try {
+        const { data, error } = await supabase.rpc('validar_slug_indicacao', { p_slug: slug });
+        if (error) return null;
+        return data === true;
+      } catch { return null; }
+    };
+
+    if (slugDetectado && /^[a-z0-9_\-]{2,40}$/.test(slugDetectado)) {
       if (seg && !rotasReservadas.has(seg.toLowerCase())) {
         window.history.replaceState(null, '', '/');
+      }
+      const guardado = localStorage.getItem('libido_affiliate_ref');
+      if (guardado && guardado !== slugDetectado) {
+        // First-touch: mantem o guardado se valido; se invalido (legado),
+        // um slug valido novo substitui.
+        if ((await slugValido(guardado)) === false && (await slugValido(slugDetectado)) === true) {
+          localStorage.setItem('libido_affiliate_ref', slugDetectado);
+        }
+      } else if (!guardado) {
+        // So guarda slug confirmado; se a validacao falhar por rede, guarda
+        // e o servidor decide no registro (invalido retorna false, sem travar).
+        if ((await slugValido(slugDetectado)) !== false) {
+          localStorage.setItem('libido_affiliate_ref', slugDetectado);
+        }
       }
     }
 
     const refPendente = localStorage.getItem('libido_affiliate_ref');
     if (!refPendente) return;
 
-    const { supabase } = await import('./services/supabase');
-    let gravado = false;
+    let concluido = false;
     const vincularAfiliado = async () => {
-      if (gravado) return;
+      if (concluido) return;
       const { data } = await supabase.auth.getSession();
       const uid = data?.session?.user?.id;
       if (!uid) return;
-      gravado = true;
       try {
-        await supabase.rpc('registrar_indicacao', { p_slug: refPendente });
+        const { error } = await supabase.rpc('registrar_indicacao', { p_slug: refPendente });
+        if (error) return; // preserva pendente para tentar de novo
+        // Sem erro: gravado, ja era esse, slug invalido ou ja atribuido a
+        // outro parceiro valido. Pendente sai sem travar o usuario.
+        concluido = true;
         localStorage.removeItem('libido_affiliate_ref');
       } catch (e) { console.error(e); }
     };
