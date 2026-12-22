@@ -24,51 +24,16 @@ document.addEventListener('dragstart', (e) => {
   if (alvo && alvo.tagName === 'IMG') e.preventDefault();
 });
 
-// CONVITE-AUTO: captura o codigo do link /invite/CODIGO e resgata sozinho apos entrar/cadastrar
-(async () => {
+// CONVITE-CAPTURA: apenas guarda o codigo; o resgate e unico, no App,
+// para nao haver corrida entre dois resgates do mesmo link.
+(() => {
   try {
     const mPath = window.location.pathname.match(/\/invite\/([A-Za-z0-9\-_]+)/);
     const mHash = window.location.hash.match(/invite\/([A-Za-z0-9\-_]+)/);
     const q = new URLSearchParams(window.location.search);
     const code = (mPath && mPath[1]) || (mHash && mHash[1]) || q.get('convite') || q.get('invite');
-    if (code) localStorage.setItem('libido_pending_invite', code);
-    const pending = localStorage.getItem('libido_pending_invite');
-    if (!pending) return;
-    const { supabase } = await import('./services/supabase');
-    const mod: any = await import('./services/premiumInvites');
-    const resgatar: any = mod.resgatarConvitePremium;
-    if (typeof resgatar !== 'function') return;
-    let resgatado = false;
-    const tentar = async () => {
-      if (resgatado) return;
-      try {
-        const sess: any = await supabase.auth.getSession();
-        const user = sess?.data?.session?.user;
-        if (user) {
-          resgatado = true;
-          let falhou = false;
-          let motivo = '';
-          try {
-            const r: any = await resgatar(pending, user.id);
-            falhou = !!(r && (r.error || r.success === false || r.ok === false));
-            motivo = (r && r.error) || 'codigo invalido ou ja usado';
-          } catch (e: any) {
-            falhou = true;
-            motivo = (e && e.message) || 'codigo invalido ou ja usado';
-          }
-          localStorage.removeItem('libido_pending_invite');
-          if (falhou) alert('Nao foi possivel resgatar o convite: ' + motivo);
-          else alert('Convite resgatado! Premium ativado com sucesso.');
-        }
-      } catch (e) { console.error(e); }
-    };
-    supabase.auth.onAuthStateChange(() => { tentar(); });
-    tentar();
-        // PIN unlock nao dispara auth change: tenta por ate 2 min
-        let n = 0; const iv = setInterval(() => { n++; if (resgatado || n > 24) { clearInterval(iv); return; } tentar(); }, 5000);
-  } catch (e) {
-    console.error('CONVITE-AUTO:', e);
-  }
+    if (code) localStorage.setItem('libido_pending_invite', code.trim().toUpperCase());
+  } catch (e) { console.error('CONVITE-CAPTURA:', e); }
 })();
 
 

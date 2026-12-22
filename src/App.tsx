@@ -21,13 +21,15 @@ import { AppCore } from './components/AppCore';
 import { Onboarding } from './components/Onboarding';
 import { MandatoryPhotoGate, temFotoObrigatoria } from './components/GalleryFeedSync';
 import { startPresence, stopPresence } from './services/presence';
+import { modoAppAtivo } from './utils/modoApp';
 
 export default function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isLogin, setIsLogin] = useState(true);
-  const [showLanding, setShowLanding] = useState(true);
+  const modoApp = modoAppAtivo();
+  const [showLanding, setShowLanding] = useState(!modoApp);
   const [showPartners, setShowPartners] = useState(false);
 
   const [user, setUser] = useState<any>(null);
@@ -137,30 +139,48 @@ export default function App() {
       try { promoData?.subscription?.unsubscribe(); } catch (ePromo3) { console.error(ePromo3); }
   };
 }, []);
-  // CONVITE-APP: resgata convite premium pendente quando ha sessao
+  // CONVITE-APP: unico resgate do convite premium pendente.
+  // Nao apaga o pendente em falha transitória nem com perfil ainda
+  // incompleto: tenta de novo apos onboarding/profileUpdated.
   useEffect(() => {
     let feito = false;
+    let tentando = false;
     const tentarConvite = async () => {
-      if (feito) return;
+      if (feito || tentando) return;
+      tentando = true;
       try {
         const m = window.location.pathname.match(/\/invite\/([A-Za-z0-9\-_]+)/);
         const q = new URLSearchParams(window.location.search);
         const code = (m && m[1]) || q.get('convite') || q.get('invite') || localStorage.getItem('libido_pending_invite');
         if (!code) return;
+        localStorage.setItem('libido_pending_invite', code.trim().toUpperCase());
         const { data } = await supabase.auth.getSession();
         if (!data?.session?.user) return;
-        feito = true;
         const { data: r, error } = await (supabase as any).rpc('resgatar_convite', { p_code: code.trim().toUpperCase() });
-        localStorage.removeItem('libido_pending_invite');
-        if (!error && r && r.ok) { alert('Convite resgatado! Premium ativado com sucesso.'); window.location.reload(); }
-        else if (r && r.erro === 'codigo_esgotado') alert('Este convite ja foi utilizado.');
+        if (!error && r && r.ok) {
+          feito = true;
+          localStorage.removeItem('libido_pending_invite');
+          alert(r.vitalicio ? 'Convite resgatado! Acesso vitalício ativado.' : 'Convite resgatado! Premium ativado com sucesso.');
+          window.location.reload();
+          return;
+        }
+        const erro = r && (r.erro || r.motivo);
+        if (erro === 'codigo_esgotado' || erro === 'ja_usado' || erro === 'inexistente' || erro === 'inativo' || erro === 'expirado') {
+          feito = true;
+          localStorage.removeItem('libido_pending_invite');
+          if (erro === 'codigo_esgotado' || erro === 'ja_usado') alert('Este convite já foi utilizado.');
+        }
+        // perfil_incompleto / erro de rede: mantem pendente e retenta.
       } catch (e) { console.error('CONVITE-APP', e); }
+      finally { tentando = false; }
     };
     const { data: sub } = supabase.auth.onAuthStateChange(() => { tentarConvite(); });
+    const aoAtualizarPerfil = () => { tentarConvite(); };
+    window.addEventListener('profileUpdated', aoAtualizarPerfil);
     tentarConvite();
     const iv = setInterval(tentarConvite, 5000);
-    const to = setTimeout(() => clearInterval(iv), 120000);
-    return () => { try { sub?.subscription?.unsubscribe(); } catch {} clearInterval(iv); clearTimeout(to); };
+    const to = setTimeout(() => clearInterval(iv), 600000);
+    return () => { try { sub?.subscription?.unsubscribe(); } catch {} window.removeEventListener('profileUpdated', aoAtualizarPerfil); clearInterval(iv); clearTimeout(to); };
   }, []);
 
   useEffect(() => {
@@ -689,11 +709,11 @@ export default function App() {
     );
   }
 
-  if (showPartners) {
+  if (showPartners && !modoApp) {
     return <Partners onBack={() => setShowPartners(false)} />;
   }
 
-  if (showLanding && !recoveryMode) {
+  if (showLanding && !recoveryMode && !modoApp) {
     return (
       <LandingPage
         onLoginClick={() => {
@@ -721,12 +741,12 @@ export default function App() {
       <div className="w-full max-w-[360px] h-full flex flex-col">
         <div
           className="mb-10 mt-4 cursor-pointer"
-          onClick={() => setShowLanding(true)}
+          onClick={() => { if (!modoApp) setShowLanding(true); }}
         >
           <Logo size="md" />
         </div>
 
-        {!recoveryMode && (
+        {!recoveryMode && !modoApp && (
           <div className="grid grid-cols-2 gap-1.5 p-1 mb-6 rounded-2xl bg-[var(--libido-surface-2)] border border-[var(--libido-border)]">
             <button
               type="button"
@@ -1029,7 +1049,7 @@ export default function App() {
           </form>
         )}
 
-        {!recoveryMode && (
+        {!recoveryMode && !modoApp && (
           <div className="text-center mt-6">
             <button
               onClick={() => {
