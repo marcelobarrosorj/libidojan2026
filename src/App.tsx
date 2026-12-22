@@ -54,6 +54,36 @@ export default function App() {
   const blurTimeoutRef = useRef<any>(null);
   useEffect(() => { setShowPassword(false); }, [isLogin, showLanding, recoveryMode]);
 
+  // Landing -> login/cadastro e estado interno: sem entrada no historico,
+  // o Voltar do navegador saia do site. Registra entrada ao abrir o auth
+  // e volta para a landing no popstate.
+  const abrirAuth = (login: boolean) => {
+    setIsLogin(login);
+    setShowLanding(false);
+    setRecoveryMode(null);
+    if (!login) setConfirmPassword('');
+    setError('');
+    setMsg('');
+    try {
+      window.history.pushState({ libidoAuth: true }, '', window.location.href);
+    } catch { /* historico indisponivel: segue sem */ }
+  };
+
+  useEffect(() => {
+    if (modoApp) return;
+    const aoVoltar = () => {
+      // So intercepta na tela de auth deslogada; logado/AppCore nao mexe.
+      if (!user) {
+        setShowLanding(true);
+        setRecoveryMode(null);
+        setError('');
+        setMsg('');
+      }
+    };
+    window.addEventListener('popstate', aoVoltar);
+    return () => window.removeEventListener('popstate', aoVoltar);
+  }, [modoApp, user]);
+
   // Processa retorno de link de confirmacao (/auth/confirm?token_hash=... ou ?code=... ou #error=...)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -716,21 +746,8 @@ export default function App() {
   if (showLanding && !recoveryMode && !modoApp) {
     return (
       <LandingPage
-        onLoginClick={() => {
-          setIsLogin(true);
-          setShowLanding(false);
-          setRecoveryMode(null);
-          setError('');
-          setMsg('');
-        }}
-        onRegisterClick={() => {
-          setIsLogin(false);
-          setShowLanding(false);
-          setRecoveryMode(null);
-          setConfirmPassword('');
-          setError('');
-          setMsg('');
-        }}
+        onLoginClick={() => abrirAuth(true)}
+        onRegisterClick={() => abrirAuth(false)}
         onPartnersClick={() => setShowPartners(true)}
       />
     );
@@ -741,7 +758,11 @@ export default function App() {
       <div className="w-full max-w-[360px] h-full flex flex-col">
         <div
           className="mb-10 mt-4 cursor-pointer"
-          onClick={() => { if (!modoApp) setShowLanding(true); }}
+          onClick={() => {
+            if (modoApp) return;
+            if ((window.history.state as any)?.libidoAuth) window.history.back();
+            else setShowLanding(true);
+          }}
         >
           <Logo size="md" />
         </div>
