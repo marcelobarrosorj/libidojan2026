@@ -264,6 +264,7 @@ export function LandingPage({ onLoginClick, onRegisterClick, onPartnersClick }: 
             <p className="opacity-70 max-w-sm">Compromisso com a proteção de dados pessoais e com os princípios da LGPD.</p>
           </div>
           <div className="flex flex-col gap-3 md:items-end">
+            <a href="/guia-liberal.html" className="hover:text-[var(--libido-text)] transition-colors">Guia liberal RJ/SP</a>
             <a href="/termos.html" className="hover:text-[var(--libido-text)] transition-colors">Termos de Uso</a>
             <a href="/privacidade.html" className="hover:text-[var(--libido-text)] transition-colors">Política de Privacidade</a>
             <a href="/seguranca.html" className="hover:text-[var(--libido-text)] transition-colors">Central de Segurança</a>
