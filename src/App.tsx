@@ -31,6 +31,19 @@ export default function App() {
   const modoApp = modoAppAtivo();
   const [showLanding, setShowLanding] = useState(!modoApp);
   const [showPartners, setShowPartners] = useState(false);
+  // Rota desconhecida (ex.: .html inexistente, caminho com subpasta fora de
+  // invite/auth): mostra 404 proprio em vez de cair no login/landing.
+  // Segmento unico valido = rota reservada ou slug de afiliado: nao e 404.
+  const [rotaNaoEncontrada, setRotaNaoEncontrada] = useState(() => {
+    try {
+      const caminho = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (caminho === '/' || caminho === '/invite' || caminho === '/auth/confirm') return false;
+      if (/^\/invite\/[A-Za-z0-9\-_]+$/.test(caminho)) return false;
+      const seg = caminho.slice(1);
+      if (!seg.includes('/') && /^[a-z0-9_\-]{2,40}$/i.test(seg)) return false;
+      return true;
+    } catch { return false; }
+  });
 
   const [user, setUser] = useState<any>(null);
   const [supabaseUser, setSupabaseUser] = useState<User | null>(null);
@@ -89,9 +102,10 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const hashRaw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
     const hashParams = new URLSearchParams(hashRaw);
+    const ehRotaConvite = window.location.pathname.replace(/\/+$/, '').startsWith('/invite');
     const temCallback =
       params.has('token_hash') ||
-      params.has('code') ||
+      (params.has('code') && !ehRotaConvite) ||
       params.has('error') ||
       params.has('error_description') ||
       hashParams.has('error') ||
@@ -134,6 +148,27 @@ export default function App() {
       ativo = false;
     };
   }, []);
+
+  // CADASTRO-DIRETO: CTA das paginas SEO (?cadastro=1&origem=seo-<cidade>)
+  // abre CRIAR CONTA sem passar pela landing; origem fica guardada e os
+  // parametros de atribuicao (ref/promo/convite) sao preservados na URL.
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('cadastro') !== '1' || modoApp) return;
+      const origem = params.get('origem');
+      if (origem) localStorage.setItem('libido_origem', origem.slice(0, 80));
+      setIsLogin(false);
+      setShowLanding(false);
+      const manter = new URLSearchParams();
+      ['ref', 'afiliado', 'promo', 'convite', 'invite'].forEach((k) => {
+        const v = params.get(k);
+        if (v) manter.set(k, v);
+      });
+      const qs = manter.toString();
+      window.history.replaceState(null, '', '/' + (qs ? '?' + qs : ''));
+    } catch (e) { console.error('CADASTRO-DIRETO:', e); }
+  }, [modoApp]);
 
   // PROMO-CAPTURA: guarda o codigo do link (?promo=MAIS18) na entrada do site
   useEffect(() => {
@@ -181,7 +216,7 @@ export default function App() {
       try {
         const m = window.location.pathname.match(/\/invite\/([A-Za-z0-9\-_]+)/);
         const q = new URLSearchParams(window.location.search);
-        const code = (m && m[1]) || q.get('convite') || q.get('invite') || localStorage.getItem('libido_pending_invite');
+        const code = (m && m[1]) || q.get('convite') || q.get('invite') || (window.location.pathname.startsWith('/invite') ? q.get('code') : null) || localStorage.getItem('libido_pending_invite');
         if (!code) return;
         localStorage.setItem('libido_pending_invite', code.trim().toUpperCase());
         const { data } = await supabase.auth.getSession();
@@ -199,6 +234,7 @@ export default function App() {
           feito = true;
           localStorage.removeItem('libido_pending_invite');
           if (erro === 'codigo_esgotado' || erro === 'ja_usado') alert('Este convite já foi utilizado.');
+          else alert('Este convite é inválido ou expirou.');
         }
         // perfil_incompleto / erro de rede: mantem pendente e retenta.
       } catch (e) { console.error('CONVITE-APP', e); }
@@ -736,6 +772,36 @@ export default function App() {
         userId={user.id}
         currentUser={supabaseUser}
       />
+    );
+  }
+
+  if (rotaNaoEncontrada) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center px-5 py-8 min-h-screen bg-[var(--libido-bg)] text-[var(--libido-text)]">
+        <div className="w-full max-w-[360px] flex flex-col items-center text-center">
+          <Logo size="md" />
+          <h1 className="text-2xl font-black uppercase tracking-wider mt-10 mb-3">Página não encontrada</h1>
+          <p className="text-sm text-[var(--libido-muted)] leading-relaxed mb-8">
+            O link pode estar errado ou a página não existe mais.
+          </p>
+          {!modoApp && (
+            <button
+              type="button"
+              onClick={() => { setRotaNaoEncontrada(false); abrirAuth(false); }}
+              className="w-full bg-[var(--libido-accent)] text-black font-bold py-4 rounded-xl text-xs tracking-wider uppercase mb-3"
+            >
+              Criar conta grátis
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => { window.location.href = modoApp ? '/?app=1' : '/'; }}
+            className="w-full bg-transparent border border-[var(--libido-border)] text-[var(--libido-text)] font-bold py-4 rounded-xl text-xs tracking-wider uppercase"
+          >
+            {modoApp ? 'Voltar ao acesso' : 'Ir para a página inicial'}
+          </button>
+        </div>
+      </div>
     );
   }
 

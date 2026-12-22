@@ -31,7 +31,7 @@ document.addEventListener('dragstart', (e) => {
     const mPath = window.location.pathname.match(/\/invite\/([A-Za-z0-9\-_]+)/);
     const mHash = window.location.hash.match(/invite\/([A-Za-z0-9\-_]+)/);
     const q = new URLSearchParams(window.location.search);
-    const code = (mPath && mPath[1]) || (mHash && mHash[1]) || q.get('convite') || q.get('invite');
+    const code = (mPath && mPath[1]) || (mHash && mHash[1]) || q.get('convite') || q.get('invite') || (window.location.pathname.startsWith('/invite') ? q.get('code') : null);
     if (code) localStorage.setItem('libido_pending_invite', code.trim().toUpperCase());
   } catch (e) { console.error('CONVITE-CAPTURA:', e); }
 })();
@@ -48,7 +48,11 @@ document.addEventListener('dragstart', (e) => {
     const params = new URLSearchParams(window.location.search);
     const refParam = params.get('ref') || params.get('afiliado') || params.get('promo') || '';
     const ehCallbackAuth = seg.toLowerCase() === 'auth' || params.has('token_hash') || params.has('code');
-    const slugDetectado = ehCallbackAuth ? '' : (refParam || (!rotasReservadas.has(seg.toLowerCase()) ? seg : '')).toLowerCase();
+    // Slug de afiliado e segmento unico; caminho com subpasta e rota
+    // desconhecida (404 no App), nao deve ser apagado nem virar slug.
+    const caminhoLimpo = window.location.pathname.replace(/^\/+|\/+$/g, '');
+    const segUnico = caminhoLimpo !== '' && !caminhoLimpo.includes('/');
+    const slugDetectado = ehCallbackAuth ? '' : (refParam || (segUnico && !rotasReservadas.has(seg.toLowerCase()) ? seg : '')).toLowerCase();
     const { supabase } = await import('./services/supabase');
 
     const slugValido = async (slug: string): Promise<boolean | null> => {
@@ -61,7 +65,7 @@ document.addEventListener('dragstart', (e) => {
     };
 
     if (slugDetectado && /^[a-z0-9_\-]{2,40}$/.test(slugDetectado)) {
-      if (seg && !rotasReservadas.has(seg.toLowerCase())) {
+      if (segUnico && seg && !rotasReservadas.has(seg.toLowerCase())) {
         window.history.replaceState(null, '', '/');
       }
       const guardado = localStorage.getItem('libido_affiliate_ref');
