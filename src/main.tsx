@@ -78,11 +78,12 @@ document.addEventListener('dragstart', (e) => {
 // slug invalido nao trava o usuario e erro de rede nao apaga a atribuicao.
 (async () => {
   try {
-    const rotasReservadas = new Set(['', 'login', 'register', 'invite', 'admin', 'parceiros', 'partners', 'radar', 'chat', 'feed', 'profile']);
+    const rotasReservadas = new Set(['', 'login', 'register', 'invite', 'admin', 'parceiros', 'partners', 'radar', 'chat', 'feed', 'profile', 'auth']);
     const seg = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0] || '';
     const params = new URLSearchParams(window.location.search);
     const refParam = params.get('ref') || params.get('afiliado') || params.get('promo') || '';
-    const slugDetectado = (refParam || (!rotasReservadas.has(seg.toLowerCase()) ? seg : '')).toLowerCase();
+    const ehCallbackAuth = seg.toLowerCase() === 'auth' || params.has('token_hash') || params.has('code');
+    const slugDetectado = ehCallbackAuth ? '' : (refParam || (!rotasReservadas.has(seg.toLowerCase()) ? seg : '')).toLowerCase();
     const { supabase } = await import('./services/supabase');
 
     const slugValido = async (slug: string): Promise<boolean | null> => {
