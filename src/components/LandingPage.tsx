@@ -264,14 +264,14 @@ export function LandingPage({ onLoginClick, onRegisterClick, onPartnersClick }: 
             <p className="opacity-70 max-w-sm">Compromisso com a proteção de dados pessoais e com os princípios da LGPD.</p>
           </div>
           <div className="flex flex-col gap-3 md:items-end">
-            <a href="#" className="hover:text-[var(--libido-text)] transition-colors">Termos de Uso</a>
-            <a href="#" className="hover:text-[var(--libido-text)] transition-colors">Política de Privacidade</a>
-            <a href="#" className="hover:text-[var(--libido-text)] transition-colors">Central de Segurança</a>
-            <a href="#" className="hover:text-[var(--libido-text)] transition-colors">Regras da Comunidade</a>
+            <a href="/termos.html" className="hover:text-[var(--libido-text)] transition-colors">Termos de Uso</a>
+            <a href="/privacidade.html" className="hover:text-[var(--libido-text)] transition-colors">Política de Privacidade</a>
+            <a href="/seguranca.html" className="hover:text-[var(--libido-text)] transition-colors">Central de Segurança</a>
+            <a href="/regras.html" className="hover:text-[var(--libido-text)] transition-colors">Regras da Comunidade</a>
             <a href="mailto:libidoapp@gmail.com" className="hover:text-[var(--libido-text)] transition-colors">Ajuda e suporte</a>
             <a href="mailto:libidoapp@gmail.com" className="hover:text-[var(--libido-text)] transition-colors">Contato</a>
             <button onClick={onPartnersClick} className="mt-2 text-[var(--libido-accent)] font-bold hover:text-[var(--libido-accent-hover)] transition-colors uppercase tracking-wider text-[10px]">Parceiros (B2B)</button>
-            <a href="#" className="mt-4 opacity-50 hover:opacity-100 transition-opacity">Excluir minha conta</a>
+            <a href="/excluir-conta.html" className="mt-4 opacity-50 hover:opacity-100 transition-opacity">Excluir minha conta</a>
           </div>
         </div>
         <div className="max-w-5xl mx-auto mt-12 pt-6 border-t border-[var(--libido-border)]/30 text-center opacity-50">

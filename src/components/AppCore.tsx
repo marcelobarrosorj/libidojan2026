@@ -6,6 +6,7 @@ import { AppShell } from './AppShell';
 import { BottomNavGlobal } from './BottomNavGlobal';
 import { ContentRouter } from './ContentRouter';
 import { PixCheckout } from './PixCheckout';
+import { modoAppAtivo } from '../utils/modoApp';
 import { User } from '../types';
 import { SecurityWatermark } from './SecurityWatermark';
 import { checkUserPremium } from '../services/premium';
@@ -155,6 +156,7 @@ export function AppCore({
   }, [userId, currentUser]);
 
   const openPremiumCheckout = () => {
+    if (modoAppAtivo()) return;
     if (isOwner || isPremium || !premiumChecked) return;
     setShowPixModal(true);
   };
@@ -200,7 +202,7 @@ export function AppCore({
       />
 
       <PixCheckout
-        isOpen={showPixModal && !isPremium && !isOwner}
+        isOpen={showPixModal && !isPremium && !isOwner && !modoAppAtivo()}
         onClose={() => setShowPixModal(false)}
         onUpgrade={() => {
           window.location.reload();
