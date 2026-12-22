@@ -82,3 +82,5 @@ tools/startup-desativado-*/
 tools/.sentinela-login.json
 RELATORIO_SENTINELA_*.md
 RELATORIO_SENTINELA_*.log
+
+!public/robots.txt
