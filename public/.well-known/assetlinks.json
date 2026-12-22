@@ -1,12 +1,1 @@
-[
-  {
-    "relation": ["delegate_permission/common.handle_all_urls"],
-    "target": {
-      "namespace": "android_app",
-      "package_name": "br.com.libidoapp",
-      "sha256_cert_fingerprints": [
-        "SUBSTITUIR_PELA_CHAVE_SHA256_DA_GOOGLE_PLAY_CONSOLE"
-      ]
-    }
-  }
-]
+[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"br.com.libidoapp.conecta","sha256_cert_fingerprints":["7E:CC:70:2F:8A:A7:AB:2D:3B:58:B7:5E:FA:C8:17:EC:CA:D2:0D:5E:5D:28:53:CB:B9:0D:55:8A:5C:24:7E:33"]}}]
