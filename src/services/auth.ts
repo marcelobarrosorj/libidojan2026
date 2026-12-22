@@ -251,10 +251,12 @@ export const processEmailConfirmationFromUrl = async (): Promise<EmailConfirmRes
             'O link de redefinição expirou ou foi aberto em outro navegador. Solicite um novo em "Esqueci" e abra no mesmo navegador.',
         };
       }
+      // Troca do codigo falhou: nao afirmar confirmacao que nao foi provada
+      // (link invalido/expirado cai aqui, ex.: /invite?code=<invalido>).
       return {
-        status: 'confirmed_no_session',
+        status: 'error',
         message:
-          'Seu e-mail foi confirmado, mas o link foi aberto em outro navegador/dispositivo. Entre abaixo com seu e-mail e senha.',
+          'Não foi possível validar este link. Ele pode ter expirado ou já ter sido usado. Tente entrar abaixo; se não conseguir, solicite um novo e-mail de confirmação.',
       };
     } catch {
       limparRecuperacaoPendente();
