@@ -9,6 +9,10 @@ import {
   deveAceitarCaptura,
   resultadoRpcLocalizacaoAceito,
   persistirCapturaLocalizacao,
+  deveUsarFallbackIp,
+  deveRecuperarLeituraDescartada,
+  candidatoGrossoDeveAceitar,
+  statusErroGeolocalizacao,
 } from '../services/gpsGlobal';
 
 describe('cadencia de localizacao', () => {
@@ -88,5 +92,59 @@ describe('escrita unica coords+endereco (bug cidade de ontem)', () => {
     expect(sql).toContain('abs(p_lat - v_lat)');
     expect(sql).not.toContain('p_captured_at <= v_atual');
     expect(sql).toContain('to authenticated');
+  });
+});
+
+
+describe('nenhum caminho silencioso perpetua cidade antiga', () => {
+  const agora = Date.UTC(2026, 11, 23, 20, 35);
+
+  it('precisao pior que 20km nao e aceita nem fallback de cidade', () => {
+    expect(precisaoAceitavel(20001)).toBe(false);
+    expect(precisaoFallbackAceitavel(20001)).toBe(false);
+    const gps = readFileSync('src/services/gpsGlobal.ts', 'utf8');
+    expect(gps).toContain("tentarIp('precisao-insuficiente')");
+    expect(gps).toContain("agendarRecuperacao('precisao-insuficiente')");
+  });
+
+  it('stale repetida ou sucesso vencido dispara recuperacao/IP', () => {
+    expect(deveRecuperarLeituraDescartada(3, agora - 1000, agora)).toBe(true);
+    expect(deveRecuperarLeituraDescartada(1, agora - 4 * 60 * 1000, agora)).toBe(true);
+    expect(deveRecuperarLeituraDescartada(1, agora - 1000, agora)).toBe(false);
+  });
+
+  it('permissao/timeout/indisponivel tem status especifico e IP apos 3min', () => {
+    expect(statusErroGeolocalizacao(1)).toBe('permissao-negada');
+    expect(statusErroGeolocalizacao(3)).toBe('gps-timeout');
+    expect(statusErroGeolocalizacao(2)).toBe('gps-indisponivel');
+    expect(deveUsarFallbackIp(0, agora)).toBe(true);
+    expect(deveUsarFallbackIp(agora - 4 * 60 * 1000, agora)).toBe(true);
+    expect(deveUsarFallbackIp(agora - 1000, agora)).toBe(false);
+  });
+
+  it('candidato grosso sem sucesso anterior aceita; sucesso posterior o invalida', () => {
+    expect(candidatoGrossoDeveAceitar(agora, 0)).toBe(true);
+    expect(candidatoGrossoDeveAceitar(agora, agora - 1000)).toBe(true);
+    expect(candidatoGrossoDeveAceitar(agora, agora + 1000)).toBe(false);
+  });
+
+  it('RPC sempre 7 argumentos e migracao remove overload antigo', () => {
+    const gps = readFileSync('src/services/gpsGlobal.ts', 'utf8');
+    expect(gps).toContain('p_captured_at: new Date(capturedAt).toISOString()');
+    expect(gps).not.toContain("rpc('atualizar_localizacao_usuario', payload)");
+    const sql = readFileSync('supabase/migrations/20261223173500_localizacao_remover_overload_antigo.sql', 'utf8');
+    expect(sql).toContain('drop function if exists public.atualizar_localizacao_usuario');
+    expect(sql).toContain('double precision, double precision, text, text, text, boolean\n)');
+    expect(sql).toContain('from public, anon');
+    expect(sql).toContain('to authenticated');
+  });
+
+  it('busca tem botao explicito e rotula cidade propria sem confirmacao', () => {
+    const busca = readFileSync('src/components/SearchScreen.tsx', 'utf8');
+    expect(busca).toContain('Atualizar minha localização agora');
+    expect(busca).toContain("new Event('libido:atualizar-localizacao')");
+    expect(busca).toContain('(antiga, sem confirmação)');
+    expect(busca).toContain('precisao-insuficiente');
+    expect(busca).toContain('gps-timeout');
   });
 });
