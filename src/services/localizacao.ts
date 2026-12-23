@@ -110,15 +110,28 @@ async function consultarViaCep(postcode: string): Promise<{ city: string; neighb
 }
 
 export async function obterLocalizacaoPorCoordenadas(lat: number, lon: number): Promise<EnderecoLocal | null> {
+  // Provedores em paralelo: a sequencia antiga somava ate ~22s de timeouts
+  // antes da RPC, atrasando a gravacao e o retorno na tela.
+  const [nom, d2, d3] = await Promise.all([
+    fetchJsonComTimeout(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=18&addressdetails=1&accept-language=pt-BR`,
+      6500
+    ),
+    fetchJsonComTimeout(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&localityLanguage=pt`,
+      6000
+    ),
+    fetchJsonComTimeout(
+      `https://photon.komoot.io/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&lang=pt`,
+      5500
+    ),
+  ]);
+
   let city = '';
   let neighborhood = '';
   let state = '';
   let postcode = '';
 
-  const nom = await fetchJsonComTimeout(
-    `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=18&addressdetails=1&accept-language=pt-BR`,
-    6500
-  );
   if (nom && nom.address) {
     const a = nom.address;
     const cNom = String(a.city || a.town || a.municipality || a.village || a.county || '').trim();
@@ -140,30 +153,18 @@ export async function obterLocalizacaoPorCoordenadas(lat: number, lon: number): 
     }
   }
 
-  if (!city || !neighborhood || !state) {
-    const d2 = await fetchJsonComTimeout(
-      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&localityLanguage=pt`,
-      6000
-    );
-    if (d2) {
-      if (!city) city = extrairCidadeBigDataCloud(d2);
-      if (!state) state = normalizarUF(d2?.principalSubdivisionCode || d2?.principalSubdivision || '');
-      if (!neighborhood) neighborhood = extrairBairroBigDataCloud(d2, city, state);
-    }
+  if (d2) {
+    if (!city) city = extrairCidadeBigDataCloud(d2);
+    if (!state) state = normalizarUF(d2?.principalSubdivisionCode || d2?.principalSubdivision || '');
+    if (!neighborhood) neighborhood = extrairBairroBigDataCloud(d2, city, state);
   }
 
-  if (!city || !neighborhood) {
-    const d3 = await fetchJsonComTimeout(
-      `https://photon.komoot.io/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&lang=pt`,
-      5500
-    );
-    const p = d3?.features?.[0]?.properties || {};
-    const cPh = String(p.city || p.county || '').trim();
-    const bPh = String(p.district || p.locality || '').trim();
-    if (!city && !ehNomeRegiaoGenerica(cPh)) city = cPh;
-    if (!neighborhood && !ehNomeRegiaoGenerica(bPh)) neighborhood = bPh;
-    if (!state && p.state) state = normalizarUF(String(p.state));
-  }
+  const p = d3?.features?.[0]?.properties || {};
+  const cPh = String(p.city || p.county || '').trim();
+  const bPh = String(p.district || p.locality || '').trim();
+  if (!city && !ehNomeRegiaoGenerica(cPh)) city = cPh;
+  if (!neighborhood && !ehNomeRegiaoGenerica(bPh)) neighborhood = bPh;
+  if (!state && p.state) state = normalizarUF(String(p.state));
 
   if (!city && !neighborhood) return null;
   if (neighborhood && city && normalizarTextoComparacao(neighborhood) === normalizarTextoComparacao(city)) {
