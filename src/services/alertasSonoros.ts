@@ -119,16 +119,16 @@ async function checarProximidade(): Promise<void> {
 }
 
 function iniciarGps(): void {
-  if (typeof navigator === 'undefined' || !navigator.geolocation) return;
-  try {
-    navigator.geolocation.watchPosition(
-      function (pos) {
-        meuPonto = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-      },
-      function () {},
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
-    );
-  } catch (e) { console.error(e); }
+  // Nao abrir watchPosition proprio: este modulo roda no import, antes de
+  // login/PIN, disparava o pedido de permissao fora de contexto e engolia
+  // o erro. O ponto vem do gpsGlobal (unico dono do GPS) via evento.
+  if (typeof window === 'undefined') return;
+  window.addEventListener('libido:gps', function (e: any) {
+    const d = e && e.detail ? e.detail : null;
+    if (d && typeof d.lat === 'number' && typeof d.lon === 'number') {
+      meuPonto = { lat: d.lat, lon: d.lon };
+    }
+  });
 }
 
 export function iniciarAlertasSonoros(): void {
