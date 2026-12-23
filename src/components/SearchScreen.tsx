@@ -4,6 +4,7 @@ import { Search, Filter, Users, Sparkles, MapPin, ShieldCheck, RotateCcw, Chevro
 import { sanitizarPerfil } from '../utils/profileParser';
 import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
 import { formatarCidadeBairro } from '../services/localizacao';
+import { obterUltimoStatusLocalizacao, LOCALIZACAO_DIAG_VERSAO } from '../services/gpsGlobal';
 
 export function SearchScreen(props: any) {
   const [loading, setLoading] = useState(false);
@@ -18,6 +19,8 @@ export function SearchScreen(props: any) {
   const [perfilSelecionado, setPerfilSelecionado] = useState<any | null>(null);
   const [statusLocalizacao, setStatusLocalizacao] = useState('atualizando');
   const [localizacaoEm, setLocalizacaoEm] = useState<number | null>(null);
+  const [diagLocalizacao, setDiagLocalizacao] = useState<any>(() => obterUltimoStatusLocalizacao());
+  const [erroCarregarPerfis, setErroCarregarPerfis] = useState('');
 
   useEffect(() => {
     if (props?.navParams?.onlyOnline) {
@@ -28,7 +31,9 @@ export function SearchScreen(props: any) {
   const carregarPerfis = useCallback(async () => {
     setLoading(true);
     try {
-      const { data } = await supabase.from('user_profiles').select('*').limit(5000);
+      const { data, error } = await supabase.from('user_profiles').select('*').limit(5000);
+      if (error) setErroCarregarPerfis(String((error as any).message || error));
+      else setErroCarregarPerfis('');
       if (data) {
         const limpos = data.map((raw: any) => {
           const s = sanitizarPerfil(raw);
@@ -52,25 +57,29 @@ export function SearchScreen(props: any) {
   }, []);
 
   useEffect(() => {
-    // Abrir a busca/quem esta online forca leitura GPS nova do proprio
-    // usuario, em vez de confiar so no watchPosition.
-    window.dispatchEvent(new Event('libido:atualizar-localizacao'));
-    void carregarPerfis();
-    // GPS grava cidade/bairro depois que a tela abre; sem recarregar,
-    // "quem esta online" mostra a localizacao antiga a sessao inteira.
     const recarregar = () => { void carregarPerfis(); };
-    window.addEventListener('profileUpdated', recarregar);
-    window.addEventListener('feedUpdated', recarregar);
-    window.addEventListener('libido:gps', recarregar);
     const aoStatus = (e: Event) => {
       const d: any = (e as CustomEvent).detail || {};
       if (d.status) setStatusLocalizacao(String(d.status));
+      setDiagLocalizacao(d);
       if (d.status === 'atualizada' || d.status === 'atualizada-ip') {
         setLocalizacaoEm(Number(d.at) || Date.now());
         void carregarPerfis();
       }
     };
+    // Listeners ANTES de disparar: o dispatch antigo vinha primeiro e o
+    // status/erro emitido nessa janela se perdia, deixando a tela presa em
+    // "atualizando" sem diagnostico.
+    window.addEventListener('profileUpdated', recarregar);
+    window.addEventListener('feedUpdated', recarregar);
+    window.addEventListener('libido:gps', recarregar);
     window.addEventListener('libido:localizacao-status', aoStatus);
+    const ultimo = obterUltimoStatusLocalizacao();
+    if (ultimo?.status) { setStatusLocalizacao(String(ultimo.status)); setDiagLocalizacao(ultimo); }
+    // Abrir a busca/quem esta online forca leitura GPS nova do proprio
+    // usuario, em vez de confiar so no watchPosition.
+    window.dispatchEvent(new Event('libido:atualizar-localizacao'));
+    void carregarPerfis();
     // Tela aberta tambem renova a lista; localizacao dos outros e a propria
     // nao ficam congeladas esperando sair e voltar.
     const timer = window.setInterval(recarregar, 60000);
@@ -242,6 +251,14 @@ export function SearchScreen(props: any) {
                           : localizacaoEm
                             ? `Sua localização foi atualizada às ${new Date(localizacaoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`
                             : 'Atualizando sua localização…'}
+          </p>
+          <p className="text-[8px] text-[var(--libido-muted,#9ca3af)] opacity-80" role="note">
+            Diagnóstico {LOCALIZACAO_DIAG_VERSAO}: {statusLocalizacao}
+            {diagLocalizacao?.precisao ? ` · precisão ~${diagLocalizacao.precisao}m` : ''}
+            {diagLocalizacao?.erroCodigo ? ` · ${diagLocalizacao.erroCodigo}` : ''}
+            {diagLocalizacao?.erroMensagem ? ` · ${diagLocalizacao.erroMensagem}` : ''}
+            {diagLocalizacao?.cidadeGravada ? ` · gravado: ${diagLocalizacao.bairroGravado ? `${diagLocalizacao.bairroGravado}, ` : ''}${diagLocalizacao.cidadeGravada}` : ''}
+            {erroCarregarPerfis ? ` · lista: ${erroCarregarPerfis}` : ''}
           </p>
           <button
             type="button"
