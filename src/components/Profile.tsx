@@ -377,9 +377,12 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
 
       await updateUserProfile(userId!, {
         nickname: editNickname,
-        city: editCity.trim() || undefined,
-        neighborhood: editNeighborhood.trim() || undefined,
-        state: editState.trim().toUpperCase() || undefined,
+        // Nao republica cidade antiga do formulario: GPS pode ter gravado
+        // cidade nova enquanto o modal estava aberto. So envia se o usuario
+        // realmente alterou o campo em relacao ao perfil carregado.
+        city: editCity.trim() !== String(currentUser?.city || '').trim() ? (editCity.trim() || undefined) : undefined,
+        neighborhood: editNeighborhood.trim() !== String(currentUser?.neighborhood || '').trim() ? (editNeighborhood.trim() || undefined) : undefined,
+        state: editState.trim().toUpperCase() !== String(currentUser?.state || '').trim().toUpperCase() ? (editState.trim().toUpperCase() || undefined) : undefined,
         bio: bioContent,
         relationship_status: relationVal,
         gender: genderVal,

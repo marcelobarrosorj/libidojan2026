@@ -16,6 +16,8 @@ export function SearchScreen(props: any) {
   const [apenasComFoto, setApenasComFoto] = useState(false);
   const [apenasOnline, setApenasOnline] = useState<boolean>(Boolean(props?.navParams?.onlyOnline));
   const [perfilSelecionado, setPerfilSelecionado] = useState<any | null>(null);
+  const [statusLocalizacao, setStatusLocalizacao] = useState('atualizando');
+  const [localizacaoEm, setLocalizacaoEm] = useState<number | null>(null);
 
   useEffect(() => {
     if (props?.navParams?.onlyOnline) {
@@ -60,6 +62,12 @@ export function SearchScreen(props: any) {
     window.addEventListener('profileUpdated', recarregar);
     window.addEventListener('feedUpdated', recarregar);
     window.addEventListener('libido:gps', recarregar);
+    const aoStatus = (e: Event) => {
+      const d: any = (e as CustomEvent).detail || {};
+      if (d.status) setStatusLocalizacao(String(d.status));
+      if (d.status === 'atualizada' || d.status === 'atualizada-ip') setLocalizacaoEm(Number(d.at) || Date.now());
+    };
+    window.addEventListener('libido:localizacao-status', aoStatus);
     // Tela aberta tambem renova a lista; localizacao dos outros e a propria
     // nao ficam congeladas esperando sair e voltar.
     const timer = window.setInterval(recarregar, 60000);
@@ -68,6 +76,7 @@ export function SearchScreen(props: any) {
       window.removeEventListener('profileUpdated', recarregar);
       window.removeEventListener('feedUpdated', recarregar);
       window.removeEventListener('libido:gps', recarregar);
+      window.removeEventListener('libido:localizacao-status', aoStatus);
     };
   }, [carregarPerfis]);
 
@@ -204,6 +213,17 @@ export function SearchScreen(props: any) {
               {totalOnlineAgora} online
             </span>
           </button>
+          <p className="text-[9px] text-[var(--libido-muted,#9ca3af)]" role="status">
+            {statusLocalizacao === 'permissao-negada'
+              ? 'Localização sem permissão neste aparelho — a cidade exibida pode estar antiga. Libere a localização do site/app.'
+              : statusLocalizacao === 'gps-indisponivel' || statusLocalizacao === 'erro-gravacao'
+                ? 'Não foi possível confirmar sua localização agora — tentando novamente.'
+                : statusLocalizacao === 'atualizando' || statusLocalizacao === 'leitura-antiga-descartada'
+                  ? 'Atualizando sua localização…'
+                  : localizacaoEm
+                    ? `Sua localização foi atualizada às ${new Date(localizacaoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`
+                    : 'Atualizando sua localização…'}
+          </p>
         </div>
 
         {/* AREA ROLAVEL DE FILTROS E RESULTADOS */}

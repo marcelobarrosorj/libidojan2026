@@ -8,7 +8,8 @@ const INTERVALO_RECHECK_MS = 3 * 60 * 1000;
 // ficar silencioso com o aparelho parado e a cidade de ontem persistia.
 export const INTERVALO_PEDIDO_MS = 2 * 60 * 1000;
 export const ESPERA_LEITURA_PRECISA_MS = 45 * 1000;
-export const PRECISAO_FALLBACK_MAXIMA_M = 5000;
+export const PRECISAO_FALLBACK_MAXIMA_M = 20000;
+export const IDADE_MAXIMA_LEITURA_MS = 90 * 1000;
 // Leitura grossa nao grava de imediato; so entra como fallback apos espera
 // por leitura precisa, para nao perpetuar cidade antiga.
 // Mesmo limiar ja usado no RadarMap.
@@ -19,6 +20,15 @@ export function precisaoAceitavel(precisao: number): boolean {
 
 export function precisaoFallbackAceitavel(precisao: number): boolean {
   return Number.isFinite(precisao) && precisao > PRECISAO_MAXIMA_M && precisao <= PRECISAO_FALLBACK_MAXIMA_M;
+}
+
+export function leituraRecente(capturedAt: number, agora = Date.now()): boolean {
+  return Number.isFinite(capturedAt) && capturedAt > 0 &&
+    agora - capturedAt <= IDADE_MAXIMA_LEITURA_MS && capturedAt - agora <= 30000;
+}
+
+export function deveAceitarCaptura(capturedAt: number, ultimaCapturaAceita: number): boolean {
+  return leituraRecente(capturedAt) && capturedAt > ultimaCapturaAceita;
 }
 
 function distanciaMetros(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -50,7 +60,7 @@ export function iniciarGpsGlobal(userId: string): () => void {
 
   let watchId: number | null = null;
   let encerrado = false;
-  let fallbackIpFeito = false;
+  let ultimoFallbackIpMs = 0;
   let gpsConfirmado = false;
   let ultimaAtualizacaoMs = 0;
   let ultimaLat: number | null = null;
@@ -61,26 +71,51 @@ export function iniciarGpsGlobal(userId: string): () => void {
   let timerCandidato: number | null = null;
   let timerRecheck: number | null = null;
   let gravando = false;
+  let ultimaCapturaAceitaMs = 0;
+  let pendente: { lat: number; lon: number; precisao: number; capturedAt: number } | null = null;
+  let timerRetry: number | null = null;
+  const emitirStatus = (status: string, detalhe: Record<string, any> = {}) => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('libido:localizacao-status', { detail: { status, at: Date.now(), ...detalhe } }));
+    }
+  };
 
-  const atualizarCidadeBairro = async (lat: number, lon: number, precisao: number): Promise<boolean> => {
+  const rpcLocalizacao = async (payload: Record<string, any>, capturedAt: number) => {
+    const comTimestamp = await (supabase as any).rpc('atualizar_localizacao_usuario', {
+      ...payload,
+      p_captured_at: new Date(capturedAt).toISOString(),
+    });
+    if (!comTimestamp.error) return comTimestamp;
+    const codigo = String(comTimestamp.error.code || '');
+    const msg = String(comTimestamp.error.message || '');
+    // Compatibilidade enquanto a migracao monotonia nao esta aplicada:
+    // assinatura antiga nao conhece p_captured_at.
+    if (codigo === 'PGRST202' || /p_captured_at|function.*atualizar_localizacao/i.test(msg)) {
+      return await (supabase as any).rpc('atualizar_localizacao_usuario', payload);
+    }
+    return comTimestamp;
+  };
+
+  const atualizarCidadeBairro = async (lat: number, lon: number, precisao: number, capturedAt = Date.now()): Promise<boolean> => {
     const meuSeq = ++seqGeo;
     try {
       const end = await obterLocalizacaoPorCoordenadas(lat, lon);
       if (encerrado || meuSeq !== seqGeo) return false;
       if (!end || (!end.city && !end.neighborhood)) return false;
 
-      const { error } = await (supabase as any).rpc('atualizar_localizacao_usuario', {
+      const { error } = await rpcLocalizacao({
         p_lat: lat,
         p_lon: lon,
         p_city: end.city || null,
         p_neighborhood: end.neighborhood || null,
         p_state: end.state || null,
         p_atualizar_endereco: true,
-      });
+      }, capturedAt);
       if (encerrado || meuSeq !== seqGeo) return false;
 
       if (!error) {
         ultimaAtualizacaoMs = Date.now();
+        ultimaCapturaAceitaMs = Math.max(ultimaCapturaAceitaMs, capturedAt);
         ultimaLat = lat;
         ultimaLon = lon;
         if (Number.isFinite(precisao) && precisao > 0) {
@@ -102,7 +137,8 @@ export function iniciarGpsGlobal(userId: string): () => void {
           );
         } catch {}
         if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('libido:gps', { detail: { lat, lon, ...end } }));
+          window.dispatchEvent(new CustomEvent('libido:gps', { detail: { lat, lon, capturedAt, ...end } }));
+          emitirStatus('atualizada', { capturedAt });
           window.dispatchEvent(new Event('profileUpdated'));
           window.dispatchEvent(new Event('feedUpdated'));
         }
@@ -116,31 +152,46 @@ export function iniciarGpsGlobal(userId: string): () => void {
     }
   };
 
-  const gravarPosicao = async (lat: number, lon: number, precisao: number) => {
-    if (encerrado || gravando) return;
+  const gravarPosicao = async (lat: number, lon: number, precisao: number, capturedAt: number) => {
+    if (encerrado) return;
+    if (gravando) {
+      // Nunca descarta a leitura mais nova porque uma antiga ainda esta
+      // geocodificando: ela fica na fila e substitui qualquer pendente velha.
+      if (!pendente || capturedAt > pendente.capturedAt) pendente = { lat, lon, precisao, capturedAt };
+      return;
+    }
     gravando = true;
     try {
-      const { error } = await (supabase as any).rpc('atualizar_localizacao_usuario', {
+      emitirStatus('atualizando', { capturedAt });
+      const { error } = await rpcLocalizacao({
         p_lat: lat,
         p_lon: lon,
         p_atualizar_endereco: false,
-      });
-      if (error) console.error('GPS-GLOBAL RPC falhou:', error);
+      }, capturedAt);
+      if (error) {
+        console.error('GPS-GLOBAL RPC falhou:', error);
+        emitirStatus('erro-gravacao', { capturedAt });
+      }
 
-      const enderecoOk = await atualizarCidadeBairro(lat, lon, precisao);
-      if (!enderecoOk && !encerrado) {
-        // Coordenada nova sem cidade nova ainda mostra a cidade antiga.
-        // Nao marca sucesso: tenta de novo em 30s, dentro do limite de 3 min.
-        window.setTimeout(() => {
-          if (!encerrado) void atualizarCidadeBairro(lat, lon, precisao);
+      const enderecoOk = !error && await atualizarCidadeBairro(lat, lon, precisao, capturedAt);
+      if (!enderecoOk && !encerrado && !pendente) {
+        if (timerRetry !== null) window.clearTimeout(timerRetry);
+        timerRetry = window.setTimeout(() => {
+          timerRetry = null;
+          if (!encerrado && capturedAt >= ultimaCapturaAceitaMs) {
+            void gravarPosicao(lat, lon, precisao, capturedAt);
+          }
         }, 30000);
       }
     } finally {
       gravando = false;
+      const proxima = pendente;
+      pendente = null;
+      if (proxima && !encerrado) void gravarPosicao(proxima.lat, proxima.lon, proxima.precisao, proxima.capturedAt);
     }
   };
 
-  const aceitarPosicao = (lat: number, lon: number, precisao: number) => {
+  const aceitarPosicao = (lat: number, lon: number, precisao: number, capturedAt = Date.now()) => {
     gpsConfirmado = true;
     candidatoGrosso = null;
     if (timerCandidato !== null) {
@@ -149,11 +200,8 @@ export function iniciarGpsGlobal(userId: string): () => void {
     }
     ultimaLat = lat;
     ultimaLon = lon;
-    // Marca a tentativa para nao disparar gravacoes em rajada; se endereco
-    // falhar, gravarPosicao agenda nova tentativa em 30s.
-    ultimaAtualizacaoMs = Date.now();
     if (precisao > 0) melhorPrecisao = Math.min(melhorPrecisao, precisao);
-    void gravarPosicao(lat, lon, precisao);
+    void gravarPosicao(lat, lon, precisao, capturedAt);
   };
 
   const processarPosicao = (pos: GeolocationPosition, forcar = false) => {
@@ -161,6 +209,11 @@ export function iniciarGpsGlobal(userId: string): () => void {
     const lat = pos.coords.latitude;
     const lon = pos.coords.longitude;
     const precisao = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 99999;
+    const capturedAt = Number(pos.timestamp) || Date.now();
+    if (!deveAceitarCaptura(capturedAt, ultimaCapturaAceitaMs)) {
+      emitirStatus('leitura-antiga-descartada', { capturedAt });
+      return;
+    }
 
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
 
@@ -171,18 +224,18 @@ export function iniciarGpsGlobal(userId: string): () => void {
       // (ate 5 km) para atualizar cidade/bairro dentro do limite pedido.
       if (!precisaoFallbackAceitavel(precisao)) return;
       if (!candidatoGrosso || precisao < candidatoGrosso.precisao) {
-        candidatoGrosso = { lat, lon, precisao, em: Date.now() };
+        candidatoGrosso = { lat, lon, precisao, em: capturedAt };
       }
       const idadeSucesso = ultimaAtualizacaoMs ? Date.now() - ultimaAtualizacaoMs : Infinity;
       if (ultimaAtualizacaoMs > 0 && idadeSucesso >= INTERVALO_PEDIDO_MS && candidatoGrosso) {
-        aceitarPosicao(candidatoGrosso.lat, candidatoGrosso.lon, candidatoGrosso.precisao);
+        aceitarPosicao(candidatoGrosso.lat, candidatoGrosso.lon, candidatoGrosso.precisao, candidatoGrosso.em);
         return;
       }
       if (timerCandidato === null) {
         timerCandidato = window.setTimeout(() => {
           timerCandidato = null;
-          if (!encerrado && candidatoGrosso) {
-            aceitarPosicao(candidatoGrosso.lat, candidatoGrosso.lon, candidatoGrosso.precisao);
+          if (!encerrado && candidatoGrosso && Date.now() - ultimaAtualizacaoMs >= 90000) {
+            aceitarPosicao(candidatoGrosso.lat, candidatoGrosso.lon, candidatoGrosso.precisao, candidatoGrosso.em);
           }
         }, ESPERA_LEITURA_PRECISA_MS);
       }
@@ -205,19 +258,20 @@ export function iniciarGpsGlobal(userId: string): () => void {
       return;
     }
 
-    aceitarPosicao(lat, lon, precisao);
+    aceitarPosicao(lat, lon, precisao, capturedAt);
   };
 
-  const tentarIp = async () => {
-    if (encerrado || fallbackIpFeito || gpsConfirmado) return;
-    fallbackIpFeito = true;
+  const tentarIp = async (motivo = 'sem-gps') => {
+    if (encerrado || gpsConfirmado || Date.now() - ultimoFallbackIpMs < 60000) return;
+    ultimoFallbackIpMs = Date.now();
+    emitirStatus(motivo);
     try {
       const end = await obterLocalizacaoPorIP();
       if (encerrado || !end || !end.city || gpsConfirmado) return;
 
       const { data: u } = await (supabase as any)
         .from('user_profiles')
-        .select('city, neighborhood, state, lat, lon')
+        .select('city, neighborhood, state, lat, lon, last_location_at, updated_at')
         .eq('user_id', userId)
         .maybeSingle();
 
@@ -226,9 +280,12 @@ export function iniciarGpsGlobal(userId: string): () => void {
       const cidadeAtual = String(u?.city || '').trim();
       const cidadeCorrompida = /^regi[aã]o\s/i.test(cidadeAtual);
 
-      // Fallback por IP nunca sobrescreve endereco real obtido por GPS;
-      // so preenche se o perfil ainda nao tiver cidade ou se estiver com nome generico de regiao.
-      if (cidadeAtual && !cidadeCorrompida) return;
+      const gravadoEm = Date.parse(String(u?.last_location_at || u?.updated_at || ''));
+      const registroVencido = !Number.isFinite(gravadoEm) || Date.now() - gravadoEm > 3 * 60 * 1000;
+      // IP nao sobrescreve GPS recente. Mas se GPS falhou e o registro esta
+      // vencido, manter a cidade de ontem como atual e pior: atualiza so
+      // cidade/UF, sem coordenada e sem bairro inventado.
+      if (cidadeAtual && !cidadeCorrompida && !registroVencido) return;
 
       // IP nunca grava coordenada (centro da cidade da operadora vira
       // "localizacao" falsa no radar); so preenche cidade/UF vazia.
@@ -242,6 +299,7 @@ export function iniciarGpsGlobal(userId: string): () => void {
       });
 
       if (!error && typeof window !== 'undefined') {
+        emitirStatus('atualizada-ip');
         window.dispatchEvent(new Event('profileUpdated'));
         window.dispatchEvent(new Event('feedUpdated'));
       }
@@ -249,13 +307,27 @@ export function iniciarGpsGlobal(userId: string): () => void {
   };
 
   const pedirLeituraFresca = (forcar = false) => {
+    emitirStatus('atualizando');
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      void tentarIp();
+      void tentarIp('sem-suporte');
       return;
     }
     navigator.geolocation.getCurrentPosition(
       (pos: GeolocationPosition) => processarPosicao(pos, forcar),
-      () => { void tentarIp(); },
+      (erro: GeolocationPositionError) => {
+        if (erro.code === erro.PERMISSION_DENIED) {
+          emitirStatus('permissao-negada');
+          void tentarIp('permissao-negada');
+          return;
+        }
+        // Timeout/indisponivel em alta precisao: tenta rede/Wi-Fi uma vez,
+        // ainda com maximumAge 0 para nao aceitar posicao de ontem.
+        navigator.geolocation.getCurrentPosition(
+          (pos: GeolocationPosition) => processarPosicao(pos, forcar),
+          () => { void tentarIp('gps-indisponivel'); },
+          { enableHighAccuracy: false, maximumAge: 0, timeout: 15000 }
+        );
+      },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
   };
@@ -265,7 +337,7 @@ export function iniciarGpsGlobal(userId: string): () => void {
   if (typeof navigator !== 'undefined' && navigator.geolocation) {
     watchId = navigator.geolocation.watchPosition(
       (pos: GeolocationPosition) => processarPosicao(pos, false),
-      () => { void tentarIp(); },
+      (erro: GeolocationPositionError) => { void tentarIp(erro.code === erro.PERMISSION_DENIED ? 'permissao-negada' : 'gps-indisponivel'); },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
     );
   }
@@ -298,6 +370,7 @@ export function iniciarGpsGlobal(userId: string): () => void {
     }
     if (timerRecheck !== null) window.clearInterval(timerRecheck);
     if (timerCandidato !== null) window.clearTimeout(timerCandidato);
+    if (timerRetry !== null) window.clearTimeout(timerRetry);
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', aoVoltarVisivel);
     }
