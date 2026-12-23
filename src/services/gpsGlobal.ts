@@ -31,6 +31,51 @@ export function deveAceitarCaptura(capturedAt: number, ultimaCapturaAceita: numb
   return leituraRecente(capturedAt) && capturedAt > ultimaCapturaAceita;
 }
 
+// A RPC monotônica retorna false (sem error) quando rejeita uma captura.
+// Isso é falha de gravação, nunca sucesso: tratar como sucesso foi o que
+// manteve a cidade de ontem exibida como se tivesse atualizado.
+export function resultadoRpcLocalizacaoAceito(resultado: any): boolean {
+  return !resultado?.error && resultado?.data !== false;
+}
+
+export interface CapturaLocalizacao {
+  lat: number;
+  lon: number;
+  precisao: number;
+  capturedAt: number;
+}
+
+// Uma única escrita por captura, já com endereço geocodificado. A sequência
+// antiga (coordenadas com capturedAt, depois endereço com o mesmo
+// capturedAt) fazia o servidor rejeitar a segunda chamada por
+// monotonicidade (p_captured_at <= location_captured_at) e a cidade nunca
+// mudava. Se o geocode falhar, grava só coordenadas e o chamador agenda
+// leitura fresca; nunca emite sucesso de endereço sem confirmação.
+export async function persistirCapturaLocalizacao(
+  captura: CapturaLocalizacao,
+  deps: {
+    geocodificar: (lat: number, lon: number) => Promise<any>;
+    rpc: (payload: Record<string, any>, capturedAt: number) => Promise<any>;
+  }
+): Promise<{ aceita: boolean; endereco: any; resultado: any }> {
+  let endereco: any = null;
+  try {
+    endereco = await deps.geocodificar(captura.lat, captura.lon);
+  } catch {
+    endereco = null;
+  }
+  const temEndereco = Boolean(endereco && (endereco.city || endereco.neighborhood));
+  const resultado = await deps.rpc({
+    p_lat: captura.lat,
+    p_lon: captura.lon,
+    p_city: temEndereco ? endereco.city || null : null,
+    p_neighborhood: temEndereco ? endereco.neighborhood || null : null,
+    p_state: temEndereco ? endereco.state || null : null,
+    p_atualizar_endereco: temEndereco,
+  }, captura.capturedAt);
+  return { aceita: resultadoRpcLocalizacaoAceito(resultado), endereco: temEndereco ? endereco : null, resultado };
+}
+
 function distanciaMetros(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371000;
   const rad = Math.PI / 180;
@@ -96,62 +141,6 @@ export function iniciarGpsGlobal(userId: string): () => void {
     return comTimestamp;
   };
 
-  const atualizarCidadeBairro = async (lat: number, lon: number, precisao: number, capturedAt = Date.now()): Promise<boolean> => {
-    const meuSeq = ++seqGeo;
-    try {
-      const end = await obterLocalizacaoPorCoordenadas(lat, lon);
-      if (encerrado || meuSeq !== seqGeo) return false;
-      if (!end || (!end.city && !end.neighborhood)) return false;
-
-      const { error } = await rpcLocalizacao({
-        p_lat: lat,
-        p_lon: lon,
-        p_city: end.city || null,
-        p_neighborhood: end.neighborhood || null,
-        p_state: end.state || null,
-        p_atualizar_endereco: true,
-      }, capturedAt);
-      if (encerrado || meuSeq !== seqGeo) return false;
-
-      if (!error) {
-        ultimaAtualizacaoMs = Date.now();
-        ultimaCapturaAceitaMs = Math.max(ultimaCapturaAceitaMs, capturedAt);
-        ultimaLat = lat;
-        ultimaLon = lon;
-        if (Number.isFinite(precisao) && precisao > 0) {
-          melhorPrecisao = Math.min(melhorPrecisao, precisao);
-        }
-        try {
-          localStorage.setItem(
-            GEO_CACHE_KEY,
-            JSON.stringify({
-              userId,
-              lat,
-              lon,
-              precisao,
-              city: end.city || '',
-              neighborhood: end.neighborhood || '',
-              state: end.state || '',
-              at: Date.now(),
-            })
-          );
-        } catch {}
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('libido:gps', { detail: { lat, lon, capturedAt, ...end } }));
-          emitirStatus('atualizada', { capturedAt });
-          window.dispatchEvent(new Event('profileUpdated'));
-          window.dispatchEvent(new Event('feedUpdated'));
-        }
-        return true;
-      }
-      console.error('GPS-GEO RPC erro:', error);
-      return false;
-    } catch (e) {
-      console.error('GPS-GEO falhou:', e);
-      return false;
-    }
-  };
-
   const gravarPosicao = async (lat: number, lon: number, precisao: number, capturedAt: number) => {
     if (encerrado) return;
     if (gravando) {
@@ -161,28 +150,76 @@ export function iniciarGpsGlobal(userId: string): () => void {
       return;
     }
     gravando = true;
+    const meuSeq = ++seqGeo;
     try {
       emitirStatus('atualizando', { capturedAt });
-      const { error } = await rpcLocalizacao({
-        p_lat: lat,
-        p_lon: lon,
-        p_atualizar_endereco: false,
-      }, capturedAt);
-      if (error) {
-        console.error('GPS-GLOBAL RPC falhou:', error);
+      const { aceita, endereco, resultado } = await persistirCapturaLocalizacao(
+        { lat, lon, precisao, capturedAt },
+        { geocodificar: obterLocalizacaoPorCoordenadas, rpc: rpcLocalizacao }
+      );
+      if (encerrado || meuSeq !== seqGeo) return;
+
+      if (!aceita) {
+        // Inclui data=false da RPC monotônica: status visível + retry com
+        // leitura fresca, jamais "atualizada".
+        console.error('GPS-GLOBAL RPC rejeitou captura:', resultado?.error || 'data=false');
         emitirStatus('erro-gravacao', { capturedAt });
+        if (!pendente) {
+          if (timerRetry !== null) window.clearTimeout(timerRetry);
+          timerRetry = window.setTimeout(() => {
+            timerRetry = null;
+            if (!encerrado) pedirLeituraFresca(true);
+          }, 30000);
+        }
+        return;
       }
 
-      const enderecoOk = !error && await atualizarCidadeBairro(lat, lon, precisao, capturedAt);
-      if (!enderecoOk && !encerrado && !pendente) {
-        if (timerRetry !== null) window.clearTimeout(timerRetry);
-        timerRetry = window.setTimeout(() => {
-          timerRetry = null;
-          if (!encerrado && capturedAt >= ultimaCapturaAceitaMs) {
-            void gravarPosicao(lat, lon, precisao, capturedAt);
-          }
-        }, 30000);
+      ultimaAtualizacaoMs = Date.now();
+      ultimaCapturaAceitaMs = Math.max(ultimaCapturaAceitaMs, capturedAt);
+      ultimaLat = lat;
+      ultimaLon = lon;
+      if (Number.isFinite(precisao) && precisao > 0) {
+        melhorPrecisao = Math.min(melhorPrecisao, precisao);
       }
+
+      if (!endereco) {
+        // Coordenadas gravadas, mas cidade/bairro não confirmados: não
+        // declara sucesso completo e pede leitura fresca para geocodificar.
+        emitirStatus('erro-gravacao', { capturedAt });
+        if (!pendente) {
+          if (timerRetry !== null) window.clearTimeout(timerRetry);
+          timerRetry = window.setTimeout(() => {
+            timerRetry = null;
+            if (!encerrado) pedirLeituraFresca(true);
+          }, 30000);
+        }
+        return;
+      }
+
+      try {
+        localStorage.setItem(
+          GEO_CACHE_KEY,
+          JSON.stringify({
+            userId,
+            lat,
+            lon,
+            precisao,
+            city: endereco.city || '',
+            neighborhood: endereco.neighborhood || '',
+            state: endereco.state || '',
+            at: Date.now(),
+          })
+        );
+      } catch {}
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('libido:gps', { detail: { lat, lon, capturedAt, ...endereco } }));
+        emitirStatus('atualizada', { capturedAt });
+        window.dispatchEvent(new Event('profileUpdated'));
+        window.dispatchEvent(new Event('feedUpdated'));
+      }
+    } catch (e) {
+      console.error('GPS-GLOBAL falhou:', e);
+      if (!encerrado) emitirStatus('erro-gravacao', { capturedAt });
     } finally {
       gravando = false;
       const proxima = pendente;
@@ -289,19 +326,22 @@ export function iniciarGpsGlobal(userId: string): () => void {
 
       // IP nunca grava coordenada (centro da cidade da operadora vira
       // "localizacao" falsa no radar); so preenche cidade/UF vazia.
-      const { error } = await (supabase as any).rpc('atualizar_localizacao_usuario', {
+      const resultadoIp = await rpcLocalizacao({
         p_lat: null,
         p_lon: null,
         p_city: end.city,
         p_neighborhood: null,
         p_state: end.state || u?.state || null,
         p_atualizar_endereco: true,
-      });
+      }, Date.now());
 
-      if (!error && typeof window !== 'undefined') {
+      if (resultadoRpcLocalizacaoAceito(resultadoIp) && typeof window !== 'undefined') {
         emitirStatus('atualizada-ip');
         window.dispatchEvent(new Event('profileUpdated'));
         window.dispatchEvent(new Event('feedUpdated'));
+      } else if (typeof window !== 'undefined') {
+        // data=false também no fallback IP: não finge atualização.
+        emitirStatus('erro-gravacao');
       }
     } catch {}
   };
