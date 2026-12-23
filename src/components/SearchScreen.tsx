@@ -65,7 +65,10 @@ export function SearchScreen(props: any) {
     const aoStatus = (e: Event) => {
       const d: any = (e as CustomEvent).detail || {};
       if (d.status) setStatusLocalizacao(String(d.status));
-      if (d.status === 'atualizada' || d.status === 'atualizada-ip') setLocalizacaoEm(Number(d.at) || Date.now());
+      if (d.status === 'atualizada' || d.status === 'atualizada-ip') {
+        setLocalizacaoEm(Number(d.at) || Date.now());
+        void carregarPerfis();
+      }
     };
     window.addEventListener('libido:localizacao-status', aoStatus);
     // Tela aberta tambem renova a lista; localizacao dos outros e a propria
@@ -104,6 +107,14 @@ export function SearchScreen(props: any) {
     setApenasComFoto(false);
     setApenasOnline(false);
     setTermo('');
+  };
+
+  const atualizarMinhaLocalizacaoAgora = () => {
+    setStatusLocalizacao('atualizando');
+    window.dispatchEvent(new Event('libido:atualizar-localizacao'));
+    // Recarrega tambem apos a janela de GPS/geocode; sucesso recarrega antes
+    // pelo evento de status.
+    window.setTimeout(() => { void carregarPerfis(); }, 20000);
   };
 
   const alternarQuemEstaOnline = () => {
@@ -215,15 +226,30 @@ export function SearchScreen(props: any) {
           </button>
           <p className="text-[9px] text-[var(--libido-muted,#9ca3af)]" role="status">
             {statusLocalizacao === 'permissao-negada'
-              ? 'Localização sem permissão neste aparelho — a cidade exibida pode estar antiga. Libere a localização do site/app.'
-              : statusLocalizacao === 'gps-indisponivel' || statusLocalizacao === 'erro-gravacao'
-                ? 'Não foi possível confirmar sua localização agora — tentando novamente.'
-                : statusLocalizacao === 'atualizando' || statusLocalizacao === 'leitura-antiga-descartada'
-                  ? 'Atualizando sua localização…'
-                  : localizacaoEm
-                    ? `Sua localização foi atualizada às ${new Date(localizacaoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`
-                    : 'Atualizando sua localização…'}
+              ? 'Localização sem permissão neste aparelho — a cidade exibida no seu perfil pode estar antiga. Libere a localização do site/app.'
+              : statusLocalizacao === 'precisao-insuficiente'
+                ? 'GPS sem precisão suficiente para confirmar sua cidade — tentando novamente; a cidade do seu perfil pode estar antiga.'
+                : statusLocalizacao === 'gps-timeout'
+                  ? 'GPS demorou para responder — tentando novamente; a cidade do seu perfil pode estar antiga.'
+                  : statusLocalizacao === 'gps-indisponivel' || statusLocalizacao === 'sem-suporte'
+                    ? 'GPS indisponível neste aparelho — tentando alternativa; a cidade do seu perfil pode estar antiga.'
+                    : statusLocalizacao === 'leitura-antiga-descartada'
+                      ? 'O aparelho entregou uma localização antiga e ela foi descartada — buscando uma leitura atual.'
+                      : statusLocalizacao === 'erro-gravacao'
+                        ? 'Não foi possível confirmar sua localização agora — tentando novamente; a cidade do seu perfil pode estar antiga.'
+                        : statusLocalizacao === 'atualizando'
+                          ? 'Atualizando sua localização…'
+                          : localizacaoEm
+                            ? `Sua localização foi atualizada às ${new Date(localizacaoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`
+                            : 'Atualizando sua localização…'}
           </p>
+          <button
+            type="button"
+            onClick={atualizarMinhaLocalizacaoAgora}
+            className="w-full px-3.5 py-2 rounded-xl border border-[var(--libido-accent,#d86b3f)]/60 text-[10px] font-black uppercase tracking-wider text-[var(--libido-accent,#d86b3f)] bg-black/30 active:scale-[0.99]"
+          >
+            Atualizar minha localização agora
+          </button>
         </div>
 
         {/* AREA ROLAVEL DE FILTROS E RESULTADOS */}
@@ -325,7 +351,16 @@ export function SearchScreen(props: any) {
               ) : resultados.length > 0 ? (
                 resultados.map((u, idx) => {
                   const online = isUserOnline(u);
-                  const localTexto = formatarCidadeBairro(u);
+                  const meuId = String(props?.userId || props?.currentUser?.user_id || props?.currentUser?.id || '');
+                  const ehMeuPerfil = Boolean(meuId && String(u.user_id || u.id || '') === meuId);
+                  const localSemConfirmacao = ehMeuPerfil && [
+                    'permissao-negada', 'precisao-insuficiente', 'gps-timeout',
+                    'gps-indisponivel', 'sem-suporte', 'leitura-antiga-descartada', 'erro-gravacao',
+                  ].includes(statusLocalizacao);
+                  const localBase = formatarCidadeBairro(u);
+                  const localTexto = localBase && localSemConfirmacao
+                    ? `${localBase} (antiga, sem confirmação)`
+                    : localBase;
                   return (
                     <div
                       key={u.user_id || u.id || idx}
