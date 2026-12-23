@@ -148,3 +148,42 @@ describe('nenhum caminho silencioso perpetua cidade antiga', () => {
     expect(busca).toContain('gps-timeout');
   });
 });
+
+describe('auditoria linha por linha 23/12 noite', () => {
+  it('relogio do aparelho fora da janela: retry hora servidor so sem captura mais nova', async () => {
+    const { deveRetentarComHoraServidor, registrarStatusLocalizacao, obterUltimoStatusLocalizacao } = await import('../services/gpsGlobal');
+    const agora = Date.now();
+    expect(deveRetentarComHoraServidor({ data: false, error: null }, null, agora)).toBe(true);
+    expect(deveRetentarComHoraServidor({ data: false, error: null }, agora - 60000, agora)).toBe(true);
+    expect(deveRetentarComHoraServidor({ data: false, error: null }, agora + 60000, agora)).toBe(false);
+    expect(deveRetentarComHoraServidor({ data: true, error: null }, null, agora)).toBe(false);
+    expect(deveRetentarComHoraServidor({ data: false, error: { message: 'x' } }, null, agora)).toBe(false);
+    registrarStatusLocalizacao({ status: 'permissao-negada', erroCodigo: 'geo-1' });
+    expect(obterUltimoStatusLocalizacao()?.status).toBe('permissao-negada');
+  });
+
+  it('busca registra listener antes de disparar e mostra diagnostico', () => {
+    const busca = readFileSync('src/components/SearchScreen.tsx', 'utf8');
+    expect(busca.indexOf("addEventListener('libido:localizacao-status'")).toBeLessThan(
+      busca.indexOf("dispatchEvent(new Event('libido:atualizar-localizacao'))")
+    );
+    expect(busca).toContain('obterUltimoStatusLocalizacao');
+    expect(busca).toContain('Diagnóstico');
+    expect(busca).toContain('erroCarregarPerfis');
+  });
+
+  it('alertas sonoros nao abre watch proprio antes do login', () => {
+    const alertas = readFileSync('src/services/alertasSonoros.ts', 'utf8');
+    expect(alertas).not.toContain('navigator.geolocation.watchPosition');
+    expect(alertas).toContain("addEventListener('libido:gps'");
+    const gps = readFileSync('src/services/gpsGlobal.ts', 'utf8');
+    expect(gps).toContain('sessao-divergente');
+    expect(gps).toContain('cidade-nao-conferiu');
+    expect(gps).toContain('gpsAtivoPorUsuario');
+  });
+
+  it('geocode em paralelo, sem soma de timeouts', () => {
+    const loc = readFileSync('src/services/localizacao.ts', 'utf8');
+    expect(loc).toContain('Promise.all');
+  });
+});
