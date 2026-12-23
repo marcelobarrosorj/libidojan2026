@@ -50,15 +50,24 @@ export function SearchScreen(props: any) {
   }, []);
 
   useEffect(() => {
+    // Abrir a busca/quem esta online forca leitura GPS nova do proprio
+    // usuario, em vez de confiar so no watchPosition.
+    window.dispatchEvent(new Event('libido:atualizar-localizacao'));
     void carregarPerfis();
     // GPS grava cidade/bairro depois que a tela abre; sem recarregar,
     // "quem esta online" mostra a localizacao antiga a sessao inteira.
     const recarregar = () => { void carregarPerfis(); };
     window.addEventListener('profileUpdated', recarregar);
     window.addEventListener('feedUpdated', recarregar);
+    window.addEventListener('libido:gps', recarregar);
+    // Tela aberta tambem renova a lista; localizacao dos outros e a propria
+    // nao ficam congeladas esperando sair e voltar.
+    const timer = window.setInterval(recarregar, 60000);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener('profileUpdated', recarregar);
       window.removeEventListener('feedUpdated', recarregar);
+      window.removeEventListener('libido:gps', recarregar);
     };
   }, [carregarPerfis]);
 
@@ -92,6 +101,7 @@ export function SearchScreen(props: any) {
     const proximo = !apenasOnline;
     setApenasOnline(proximo);
     if (proximo) {
+      window.dispatchEvent(new Event('libido:atualizar-localizacao'));
       void carregarPerfis();
     }
   };
