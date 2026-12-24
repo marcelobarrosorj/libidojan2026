@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Logo } from './Logo';
-import { ChevronDown, Lock, EyeOff, Shield, CheckCircle2 } from 'lucide-react';
+import { ChevronDown, Lock, EyeOff, Shield, CheckCircle2, Instagram } from 'lucide-react';
 
 export function LandingPage({ onLoginClick, onRegisterClick, onPartnersClick }: { onLoginClick: () => void, onRegisterClick: () => void, onPartnersClick?: () => void }) {
   const [openFaq, setOpenFaq] = useState<number | null>(null);
@@ -50,6 +50,16 @@ export function LandingPage({ onLoginClick, onRegisterClick, onPartnersClick }: 
 
       {/* Hero Section */}
       <section className="relative pt-12 pb-16 px-6 flex flex-col items-center justify-center text-center overflow-hidden">
+        <a
+          href="https://www.instagram.com/libidoapp"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Siga @libidoapp no Instagram"
+          title="@libidoapp no Instagram"
+          className="absolute top-4 right-4 z-50 inline-flex items-center justify-center w-10 h-10 rounded-full border border-[var(--libido-border)] bg-[var(--libido-surface)]/80 text-[var(--libido-muted)] hover:text-[#f1c27d] hover:border-[#f1c27d]/60 transition-colors"
+        >
+          <Instagram size={18} />
+        </a>
         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-[var(--libido-accent)]/5 rounded-full blur-[120px] pointer-events-none"></div>
         <div className="absolute bottom-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-[var(--libido-border)] to-transparent"></div>
         
@@ -262,6 +272,16 @@ export function LandingPage({ onLoginClick, onRegisterClick, onPartnersClick }: 
             <p className="mb-2 font-bold text-[var(--libido-text)]">Uso exclusivo para maiores de 18 anos.</p>
             <p className="mb-6 opacity-70">O Libido não oferece, vende ou intermedeia serviços sexuais.</p>
             <p className="opacity-70 max-w-sm">Compromisso com a proteção de dados pessoais e com os princípios da LGPD.</p>
+            <a
+              href="https://www.instagram.com/libidoapp"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Siga @libidoapp no Instagram"
+              className="mt-5 inline-flex items-center gap-2 text-[var(--libido-muted)] hover:text-[#f1c27d] transition-colors"
+            >
+              <Instagram size={18} />
+              <span className="font-bold">@libidoapp</span>
+            </a>
           </div>
           <div className="flex flex-col gap-3 md:items-end">
             <a href="/guia-liberal.html" className="hover:text-[var(--libido-text)] transition-colors">Guia liberal RJ/SP</a>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Rss, Radio, MessageCircle, Menu, X, Users, Trophy, Calendar, UserPlus, Settings, User, Shield, Search, Zap } from 'lucide-react';
+import { Rss, Radio, MessageCircle, Menu, X, Users, Trophy, Calendar, UserPlus, Settings, User, Shield, Search, Zap, Instagram } from 'lucide-react';
 
 interface BottomNavProps {
   unreadChat?: number; // NOTIF-BADGE
@@ -86,6 +86,19 @@ export function BottomNavGlobal({ activeTab, onTabChange, isAdmin, unreadChat = 
                   )}
                 </button>
               ))}
+              <a
+                href="https://www.instagram.com/libidoapp"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Siga @libidoapp no Instagram"
+                onClick={() => setShowMenu(false)}
+                className="w-full flex items-center gap-3 px-4 py-3.5 rounded-xl text-left transition-all text-[var(--libido-muted)] opacity-70 hover:text-[#f1c27d] hover:bg-white/5 border border-transparent"
+              >
+                <Instagram size={16} />
+                <span className="text-[10px] font-bold uppercase tracking-wider">
+                  Siga @libidoapp
+                </span>
+              </a>
               {!isPremium && onPremiumClick && ( // BARRA-UNICA: Premium no MENU
                 <button
                   onClick={() => {
