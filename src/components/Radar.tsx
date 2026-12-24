@@ -5,7 +5,7 @@ import { CheckinModal } from './CheckinModal';
 import { IntencaoRadarBar } from './elite/IntencaoRadarBar';
 import { filtrarEOrdenarVitrineCasais } from '../services/eliteFeatures';
 import { carregarRadarMapa } from '../services/radarMapa';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Users, Map as MapIcon, List as ListIcon, MapPin } from 'lucide-react';
 import { User } from '../types';
 import { ProtectedImage } from './ProtectedImage';
@@ -38,11 +38,18 @@ function formatarDistancia(metros: number): string {
   return km >= 100 ? `~${Math.round(km)} km` : `~${km.toFixed(1).replace('.', ',')} km`;
 }
 
+function pontoSalvo(u: any): { lat: number; lon: number } | null {
+  const lat = u?.lat != null ? Number(u.lat) : NaN;
+  const lon = u?.lon != null ? Number(u.lon) : NaN;
+  return Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0) ? { lat, lon } : null;
+}
+
 export function Radar({ userId, navigate, currentUser }: RadarProps) {
   const [operators, setOperators] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [modo, setModo] = useState<'mapa' | 'lista'>('mapa');
-  const [meuPonto, setMeuPonto] = useState<{ lat: number; lon: number } | null>(null);
+  const [meuPonto, setMeuPonto] = useState<{ lat: number; lon: number } | null>(() => pontoSalvo(currentUser));
+  const pontoFrescoRef = useRef(false);
   const [modoVitrine, setModoVitrine] = useState(false);
   const [showCheckin, setShowCheckin] = useState(false);
   const [soOnline, setSoOnline] = useState(false);
@@ -70,40 +77,49 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
   useEffect(() => {
     let ativo = true;
     const usarBanco = () => {
-      const cu = currentUser as any;
-      if (cu?.lat != null && cu?.lon != null) {
-        setMeuPonto({ lat: Number(cu.lat), lon: Number(cu.lon) });
+      if (pontoFrescoRef.current) return;
+      const salvo = pontoSalvo(currentUser);
+      if (salvo) {
+        setMeuPonto(salvo);
         return;
       }
       if (userId) {
         supabaseQuery(userId)
           .then((data: any) => {
-            if (!ativo) return;
-            if (data && data.lat != null && data.lon != null) {
-              setMeuPonto({ lat: Number(data.lat), lon: Number(data.lon) });
-            }
+            if (!ativo || pontoFrescoRef.current) return;
+            const ponto = pontoSalvo(data);
+            if (ponto) setMeuPonto(ponto);
           })
           .catch(() => {});
       }
     };
+    usarBanco();
+    const aoGps = (e: Event) => {
+      const ponto = pontoSalvo((e as CustomEvent).detail);
+      if (ativo && ponto) {
+        pontoFrescoRef.current = true;
+        setMeuPonto(ponto);
+      }
+    };
+    window.addEventListener('libido:gps', aoGps);
+    window.dispatchEvent(new Event('libido:atualizar-localizacao'));
 
     let watchIdGPS: number | null = null;
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       watchIdGPS = navigator.geolocation.watchPosition(
         (pos) => {
           if (!ativo) return;
-          // Mesmo gate do mapa/gpsGlobal: leitura grossa nao move o ponto.
           if (!(pos.coords.accuracy > 0 && pos.coords.accuracy <= 500)) return;
+          pontoFrescoRef.current = true;
           setMeuPonto({ lat: pos.coords.latitude, lon: pos.coords.longitude });
         },
         () => usarBanco(),
         { timeout: 20000, enableHighAccuracy: true, maximumAge: 0 }
       );
-    } else {
-      usarBanco();
     }
     return () => {
       ativo = false;
+      window.removeEventListener('libido:gps', aoGps);
       if (watchIdGPS !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchIdGPS);
       }

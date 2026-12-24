@@ -47,13 +47,20 @@ function jitterPorId(id: string): { dLat: number; dLon: number } {
   };
 }
 
+function pontoSalvo(u: any): { lat: number; lon: number } | null {
+  const lat = u?.lat != null ? Number(u.lat) : NaN;
+  const lon = u?.lon != null ? Number(u.lon) : NaN;
+  return Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0) ? { lat, lon } : null;
+}
+
 export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const jaCentrouRef = useRef(false);
-  const meuPontoRef = useRef<{ lat: number; lon: number } | null>(null);
+  const meuPontoRef = useRef<{ lat: number; lon: number } | null>(pontoSalvo(currentUser));
+  const pontoFrescoRef = useRef(false);
   const [tick, setTick] = useState(0);
-  const [meuPonto, setMeuPonto] = useState<{ lat: number; lon: number } | null>(null);
+  const [meuPonto, setMeuPonto] = useState<{ lat: number; lon: number } | null>(() => pontoSalvo(currentUser));
   const [selecionado, setSelecionado] = useState<{ user: User; dist: number | null } | null>(null);
 
   useEffect(() => {
@@ -63,34 +70,48 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
   useEffect(() => {
     let ativo = true;
     const usarBanco = () => {
-      const cu = currentUser as any;
-      if (cu?.lat != null && cu?.lon != null) {
-        setMeuPonto({ lat: Number(cu.lat), lon: Number(cu.lon) });
+      if (pontoFrescoRef.current) return;
+      const salvo = pontoSalvo(currentUser);
+      if (salvo) {
+        setMeuPonto(salvo);
         return;
       }
       if (userId) {
         supabaseQuery(userId).then((data: any) => {
-          if (!ativo) return;
-          if (data && data.lat != null && data.lon != null) {
-            setMeuPonto({ lat: Number(data.lat), lon: Number(data.lon) });
-          }
+          if (!ativo || pontoFrescoRef.current) return;
+          const ponto = pontoSalvo(data);
+          if (ponto) setMeuPonto(ponto);
         }).catch(() => {});
       }
     };
+    // Provisorio imediato: nao esperar GPS fresco para mostrar ponto/botao.
+    usarBanco();
+    const aoGps = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      const ponto = pontoSalvo(d);
+      if (ativo && ponto) {
+        pontoFrescoRef.current = true;
+        setMeuPonto(ponto);
+      }
+    };
+    window.addEventListener('libido:gps', aoGps);
+    window.dispatchEvent(new Event('libido:atualizar-localizacao'));
     let watchIdGPS: number | null = null;
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       watchIdGPS = navigator.geolocation.watchPosition(
         (pos) => {
-          if (ativo && (pos.coords.accuracy <= 500 || !meuPontoRef.current)) setMeuPonto({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+          if (ativo && (pos.coords.accuracy <= 500 || !meuPontoRef.current)) {
+            pontoFrescoRef.current = true;
+            setMeuPonto({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+          }
         },
         () => usarBanco(),
         { timeout: 20000, enableHighAccuracy: true, maximumAge: 0 }
       );
-    } else {
-      usarBanco();
     }
     return () => {
       ativo = false;
+      window.removeEventListener('libido:gps', aoGps);
       if (watchIdGPS !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchIdGPS);
       }
@@ -216,16 +237,15 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
           <Globe size={12} className="text-[var(--libido-accent)]" />
           Ver todos
         </button>
-        {meuPonto && (
-          <button
-            type="button"
-            onClick={centralizarEmMim}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--libido-bg)]/90 border border-[var(--libido-border)] text-[10px] font-black uppercase tracking-wider text-[var(--libido-text)] hover:border-[var(--libido-accent)] shadow-lg"
-          >
-            <Crosshair size={12} className="text-[var(--libido-accent)]" />
-            Minha posição
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={centralizarEmMim}
+          disabled={!meuPonto}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--libido-bg)]/90 border border-[var(--libido-border)] text-[10px] font-black uppercase tracking-wider text-[var(--libido-text)] hover:border-[var(--libido-accent)] shadow-lg disabled:opacity-60"
+        >
+          <Crosshair size={12} className="text-[var(--libido-accent)]" />
+          {meuPonto ? 'Minha posição' : 'Buscando posição…'}
+        </button>
       </div>
 
       {(() => {
