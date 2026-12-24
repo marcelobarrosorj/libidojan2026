@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import { obterLocalizacaoPorCoordenadas, obterLocalizacaoPorIP } from './localizacao';
+import { obterLocalizacaoPorCoordenadas, obterLocalizacaoPorIP, completarBairroAnterior } from './localizacao';
 
 const GEO_CACHE_KEY = 'libido_geo_cache_v5';
 const DISTANCIA_MUDANCA_M = 100;
@@ -285,9 +285,19 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
     const meuSeq = ++seqGeo;
     try {
       emitirStatus('atualizando', { capturedAt });
+      const geocodificarComBairro = async (la: number, lo: number) => {
+        const end = await obterLocalizacaoPorCoordenadas(la, lo);
+        if (!end) return end;
+        // Leitura grossa (>500m) nao identifica bairro: descarta o bairro
+        // geocodificado dela e so preserva o ja gravado se a cidade bater.
+        const base = precisaoAceitavel(precisao) ? end : { ...end, neighborhood: '' };
+        if (base.neighborhood) return base;
+        const anterior = await lerRegistroProprio();
+        return completarBairroAnterior(base, anterior?.city, anterior?.neighborhood);
+      };
       const { aceita, endereco, resultado } = await persistirCapturaLocalizacao(
         { lat, lon, precisao, capturedAt },
-        { geocodificar: obterLocalizacaoPorCoordenadas, rpc: rpcLocalizacao }
+        { geocodificar: geocodificarComBairro, rpc: rpcLocalizacao }
       );
       if (encerrado || meuSeq !== seqGeo) return;
 
@@ -494,11 +504,19 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
       }
       // Nao consultar user_profiles.last_location_at: a view nao expoe essa
       // coluna. A validade local e a fonte para decidir o fallback.
+      // IP nao sabe bairro, mas tambem nao pode apagar o bairro gravado
+      // pelo GPS quando a cidade e a mesma (a RPC sobrescreve com null).
+      const anteriorIp = await lerRegistroProprio();
+      const endIp = completarBairroAnterior(
+        { city: end.city, neighborhood: '' },
+        anteriorIp?.city,
+        anteriorIp?.neighborhood
+      );
       const resultadoIp = await rpcLocalizacao({
         p_lat: null,
         p_lon: null,
         p_city: end.city,
-        p_neighborhood: null,
+        p_neighborhood: endIp.neighborhood || null,
         p_state: end.state || null,
         p_atualizar_endereco: true,
       }, Date.now());
