@@ -14,6 +14,7 @@ import {
   candidatoGrossoDeveAceitar,
   statusErroGeolocalizacao,
 } from '../services/gpsGlobal';
+import { completarBairroAnterior, formatarCidadeBairro } from '../services/localizacao';
 
 describe('cadencia de localizacao', () => {
   it('pede GPS novo antes de 3 minutos', () => {
@@ -180,6 +181,34 @@ describe('auditoria linha por linha 23/12 noite', () => {
     expect(gps).toContain('sessao-divergente');
     expect(gps).toContain('cidade-nao-conferiu');
     expect(gps).toContain('gpsAtivoPorUsuario');
+  });
+
+  it('fallback sem bairro nao apaga bairro gravado na mesma cidade', () => {
+    const end = completarBairroAnterior(
+      { city: 'Rio de Janeiro', neighborhood: '' },
+      'Rio de Janeiro',
+      'Copacabana'
+    );
+    expect(end.neighborhood).toBe('Copacabana');
+    expect(formatarCidadeBairro({ ...end, state: 'RJ' })).toBe('Copacabana, Rio de Janeiro - RJ');
+  });
+
+  it('cidade diferente nao herda bairro anterior', () => {
+    const end = completarBairroAnterior(
+      { city: 'Niterói', neighborhood: '' },
+      'Rio de Janeiro',
+      'Copacabana'
+    );
+    expect(end.neighborhood).toBe('');
+  });
+
+  it('bairro geocodificado presente nunca e substituido', () => {
+    const end = completarBairroAnterior(
+      { city: 'Rio de Janeiro', neighborhood: 'Botafogo' },
+      'Rio de Janeiro',
+      'Copacabana'
+    );
+    expect(end.neighborhood).toBe('Botafogo');
   });
 
   it('geocode em paralelo, sem soma de timeouts', () => {

@@ -207,6 +207,27 @@ export async function detectarLocalizacaoAtual(): Promise<EnderecoLocal | null> 
   return await obterLocalizacaoPorIP();
 }
 
+// Geocode/IP sem bairro nao pode apagar o bairro ja gravado quando a
+// cidade e a mesma: a RPC sobrescreve neighborhood com o valor enviado
+// (null inclusive), e era isso que fazia a tela mostrar so "Rio de
+// Janeiro" depois de um fallback. Cidade diferente nao herda bairro.
+export function completarBairroAnterior<T extends { city?: string; neighborhood?: string }>(
+  endereco: T,
+  cidadeAnterior: string | null | undefined,
+  bairroAnterior: string | null | undefined
+): T {
+  const bairro = String(endereco?.neighborhood || '').trim();
+  if (bairro && !ehNomeRegiaoGenerica(bairro)) return endereco;
+  const anterior = String(bairroAnterior || '').trim();
+  if (!anterior || ehNomeRegiaoGenerica(anterior)) return endereco;
+  const cidadeNova = normalizarTextoComparacao(String(endereco?.city || ''));
+  if (!cidadeNova || cidadeNova !== normalizarTextoComparacao(String(cidadeAnterior || ''))) {
+    return endereco;
+  }
+  if (normalizarTextoComparacao(anterior) === cidadeNova) return endereco;
+  return { ...endereco, neighborhood: anterior };
+}
+
 export function formatarCidadeBairro(u: any): string {
   if (!u) return '';
   const bairroRaw = String(u.neighborhood || '').trim();
