@@ -15,6 +15,8 @@ let shield: HTMLDivElement | null = null;
 let shieldTimer: number | null = null;
 let seletorArquivoAte = 0;
 let textoMarca = 'CONTEUDO PROTEGIDO';
+let ultimoTabEm = 0;
+let elementoFocoAnterior: HTMLElement | null = null;
 
 function escaparXml(valor: string): string {
   return valor
@@ -68,6 +70,10 @@ function criarShield(): HTMLDivElement {
   if (existente) return existente;
   const el = document.createElement('div');
   el.id = ID_SHIELD;
+  el.tabIndex = -1;
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', 'Proteção de privacidade ativada');
   el.innerHTML =
     '<div style="font-size:13px;font-weight:900;letter-spacing:0.18em;text-transform:uppercase;color:#D86B3F">Protecao de Privacidade</div>' +
     '<div style="font-size:12px;color:#CDB8A5;max-width:280px;line-height:1.5">Captura de tela e copia de midia nao sao permitidas neste ambiente.</div>' +
@@ -88,7 +94,15 @@ function emZonaSegura(): boolean {
 
 function ativarEscudo(duracaoMs?: number): void {
   if (emZonaSegura()) return;
+  if (!document.documentElement.classList.contains(CLASSE_SHIELD)) {
+    const ativo = document.activeElement;
+    elementoFocoAnterior =
+      ativo instanceof HTMLElement && ativo !== document.body && ativo.id !== ID_SHIELD
+        ? ativo
+        : null;
+  }
   document.documentElement.classList.add(CLASSE_SHIELD);
+  if (shield && document.hasFocus()) shield.focus({ preventScroll: true });
   if (shieldTimer !== null) {
     window.clearTimeout(shieldTimer);
     shieldTimer = null;
@@ -107,7 +121,12 @@ function desativarEscudo(): void {
     window.clearTimeout(shieldTimer);
     shieldTimer = null;
   }
+  const estavaAtivo = document.documentElement.classList.contains(CLASSE_SHIELD);
   document.documentElement.classList.remove(CLASSE_SHIELD);
+  if (estavaAtivo && elementoFocoAnterior?.isConnected) {
+    elementoFocoAnterior.focus({ preventScroll: true });
+  }
+  elementoFocoAnterior = null;
 }
 
 function limparClipboard(): void {
@@ -149,6 +168,19 @@ function instalarEventos(): void {
   }, { capture: true });
 
   const bloquearAtalho = (e: KeyboardEvent) => {
+    if (e.key === 'Tab') {
+      // Tab is keyboard navigation inside the page. When it moves past the
+      // last focusable element, the browser can report a window blur; that
+      // blur must not be treated as leaving the app / privacy loss.
+      ultimoTabEm = Date.now();
+      return;
+    }
+    if (e.key === 'Escape' && document.documentElement.classList.contains(CLASSE_SHIELD)) {
+      e.preventDefault();
+      e.stopPropagation();
+      desativarEscudo();
+      return;
+    }
     const meta = e.ctrlKey || e.metaKey;
     const k = String(e.key || '').toLowerCase();
     const isPrint = e.key === 'PrintScreen' || e.keyCode === 44;
@@ -174,7 +206,10 @@ function instalarEventos(): void {
 
   document.addEventListener('touchstart', (e) => { if (e.touches && e.touches.length >= 3) ativarEscudo(2500); }, { capture: true, passive: true });
   window.addEventListener('beforeprint', () => ativarEscudo(3000));
-  window.addEventListener('blur', () => ativarEscudo());
+  window.addEventListener('blur', () => {
+    if (Date.now() - ultimoTabEm < 1000) return;
+    ativarEscudo();
+  });
   window.addEventListener('pagehide', () => ativarEscudo());
   window.addEventListener('focus', () => {
     if (document.visibilityState === 'visible') desativarEscudo();
