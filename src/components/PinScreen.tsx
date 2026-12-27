@@ -141,6 +141,7 @@ export function PinScreen({ userId, mode, onSuccess }: PinScreenProps) {
           ref={refs[idx]}
           type="tel"
           inputMode="numeric"
+          aria-label={`Dígito ${idx + 1} do PIN`}
           maxLength={1}
           value={digit}
           onChange={e => handleDigit(idx, e.target.value, isConfirm)}
