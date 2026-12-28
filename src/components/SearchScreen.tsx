@@ -17,6 +17,7 @@ export function SearchScreen(props: any) {
   const [apenasComFoto, setApenasComFoto] = useState(false);
   const [apenasOnline, setApenasOnline] = useState<boolean>(Boolean(props?.navParams?.onlyOnline));
   const [perfilSelecionado, setPerfilSelecionado] = useState<any | null>(null);
+  const [fotosQuebradas, setFotosQuebradas] = useState<Record<string, boolean>>({});
   const [statusLocalizacao, setStatusLocalizacao] = useState('atualizando');
   const [localizacaoEm, setLocalizacaoEm] = useState<number | null>(null);
   const [diagLocalizacao, setDiagLocalizacao] = useState<any>(() => obterUltimoStatusLocalizacao());
@@ -386,7 +387,7 @@ export function SearchScreen(props: any) {
                           ...u,
                           user_id: u.user_id || u.id,
                           nickname: u.nickname || u.nome,
-                          photo_url: u.photo_url || u.foto,
+                          photo_url: u.foto || u.photo_url,
                         };
                         if (typeof props?.navigate === 'function') props.navigate('viewprofile', { user: alvo });
                         else setPerfilSelecionado(u);
@@ -396,8 +397,20 @@ export function SearchScreen(props: any) {
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div className="relative w-10 h-10 shrink-0">
                           <div className="w-10 h-10 rounded-full bg-black/60 border border-[var(--libido-accent,#d86b3f)]/60 overflow-hidden flex items-center justify-center">
-                            {u.foto ? (
-                              <img src={u.foto} alt={u.nome} className="w-full h-full object-cover" />
+                            {u.foto && !fotosQuebradas[String(u.user_id || u.id || idx)] ? (
+                              <img
+                                src={u.foto}
+                                alt={u.nome}
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                onError={() =>
+                                  setFotosQuebradas((atual) => ({
+                                    ...atual,
+                                    [String(u.user_id || u.id || idx)]: true,
+                                  }))
+                                }
+                                className="w-full h-full object-cover"
+                              />
                             ) : (
                               <span className="text-xs font-bold text-[var(--libido-accent,#d86b3f)]">
                                 {String(u.nome).charAt(0).toUpperCase()}
