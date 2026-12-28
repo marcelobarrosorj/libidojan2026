@@ -3,15 +3,25 @@ import { Message } from '../types';
 import { isDemoId } from '../demo';
 import { parseTimestampUtcMs } from '../utils/presenceText';
 
-const mapSupabaseToMessage = (row: any): Message => ({
-  id: String(row.id),
-  from: row.sender_id,
-  to: row.receiver_id,
-  text: row.content,
-  // Timestamp sem fuso do banco e UTC; new Date() puro leria como hora local (+3h no BR).
-  createdAt: parseTimestampUtcMs(row.created_at) ?? Date.now(),
-  status: row.status || 'sent'
-});
+// Relogio do remetente adiantado grava created_at futuro (ex.: lista 15:48
+// as 15:18). Leitura normaliza: exibicao/ordenacao nunca passam de agora,
+// sem alterar o dado gravado; original fica p/ ordem relativa entre futuros.
+export const normalizarCreatedAtLeitura = (ms: number, agora = Date.now()): number =>
+  Number.isFinite(ms) && ms > 0 ? Math.min(ms, agora) : agora;
+
+const mapSupabaseToMessage = (row: any): Message => {
+  const bruto = parseTimestampUtcMs(row.created_at) ?? Date.now();
+  return {
+    id: String(row.id),
+    from: row.sender_id,
+    to: row.receiver_id,
+    text: row.content,
+    // Timestamp sem fuso do banco e UTC; new Date() puro leria como hora local (+3h no BR).
+    createdAt: normalizarCreatedAtLeitura(bruto),
+    ...(bruto > Date.now() ? { createdAtOriginal: bruto } : {}),
+    status: row.status || 'sent'
+  } as Message;
+};
 
 let demoMessages: Message[] = [];
 let listeners: Array<(msgs: Message[]) => void> = [];
@@ -26,11 +36,18 @@ const notifyListeners = (msgs: Message[]) => {
   });
 };
 
-export const ordenarMensagens = <T extends { id: string; createdAt: number }>(msgs: T[]): T[] => {
+export const ordenarMensagens = <T extends { id: string; createdAt: number }>(msgs: T[], agora = Date.now()): T[] => {
   const porId = new Map<string, T>();
-  for (const m of msgs || []) porId.set(String(m.id), m);
+  for (const m of msgs || []) {
+    const bruto = Number((m as any).createdAtOriginal ?? m.createdAt);
+    porId.set(String(m.id), bruto > agora
+      ? { ...m, createdAt: agora, createdAtOriginal: bruto }
+      : m);
+  }
   return Array.from(porId.values()).sort((a, b) =>
-    a.createdAt - b.createdAt || String(a.id).localeCompare(String(b.id)));
+    a.createdAt - b.createdAt
+    || Number((a as any).createdAtOriginal ?? a.createdAt) - Number((b as any).createdAtOriginal ?? b.createdAt)
+    || String(a.id).localeCompare(String(b.id)));
 };
 
 export const contarNaoLidas = (msgs: any[], userId: string): number =>
