@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { Post } from '../types';
 import { isDemoEnabled, demoPosts, isDemoId } from '../demo/index';
+import { parseTimestampUtcMs } from '../utils/presenceText';
 
 const JANELA_24H_MS = 24 * 60 * 60 * 1000;
 
@@ -10,7 +11,7 @@ const mapSupabaseToPost = (row: any): Post => ({
   image: row.image,
   text: row.text,
   likes: row.likes ?? 0,
-  createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+  createdAt: Math.min(parseTimestampUtcMs(row.created_at) ?? Date.now(), Date.now()),
 });
 
 export const createPost = async (post: Post) => {

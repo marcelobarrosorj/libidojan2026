@@ -63,7 +63,7 @@ export function iniciarNotificacoesGlobais(
     onUnread(nl);
     document.title = nl > 0 ? '(' + nl + ') Libido' : 'Libido';
     if (recebidas.length > 0) {
-      const maxT = Math.max(...recebidas.map((m: any) => m.createdAt));
+      const maxT = Math.max(...recebidas.map((m: any) => Math.min(m.createdAt, Date.now())));
       if (lastMsg > 0 && maxT > lastMsg && pegarTab() !== 'chat') {
         playMessageSound();
         mostrarToast('Nova mensagem recebida!');
