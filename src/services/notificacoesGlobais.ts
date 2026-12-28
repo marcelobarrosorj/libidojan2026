@@ -1,6 +1,6 @@
 // NOTIF-GLOBAL-MOD: escuta global de notificacoes (mensagens, curtidas, seguidores)
 // Sons por evento + aviso na tela + notificacao do sistema quando a aba esta em segundo plano.
-import { listenAllUserMessages } from './chat';
+import { listenAllUserMessages, contarNaoLidas } from './chat';
 import { supabase } from './supabase';
 import { playMessageSound, playLikeSound, playFollowSound } from './sounds';
 
@@ -10,8 +10,10 @@ export function iniciarNotificacoesGlobais(
   onUnread: (n: number) => void
 ): () => void {
   let lastMsg = 0;
+  let ativo = true;
 
   const mostrarToast = (msg: string) => {
+    if (!ativo) return;
     try {
       let t = document.getElementById('libido-toast') as HTMLElement | null;
       if (!t) {
@@ -55,8 +57,9 @@ export function iniciarNotificacoesGlobais(
   window.addEventListener('click', pedirPermissao);
 
   const unsub = listenAllUserMessages(userId, (messages: any[]) => {
+    if (!ativo) return;
     const recebidas = (messages || []).filter((m: any) => m.to === userId);
-    const nl = recebidas.filter((m: any) => m.status !== 'read').length;
+    const nl = contarNaoLidas(messages || [], userId);
     onUnread(nl);
     document.title = nl > 0 ? '(' + nl + ') Libido' : 'Libido';
     if (recebidas.length > 0) {
@@ -72,6 +75,7 @@ export function iniciarNotificacoesGlobais(
 
   const chFollow = supabase.channel('notif-follows-' + userId + '_' + Math.random().toString(36).slice(2, 8)) // CANAL-UNICO
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'follows', filter: userId ? 'following_id=eq.' + userId : undefined }, (p: any) => {
+      if (!ativo) return;
       const alvo = String(p.new?.following_id ?? '');
       if (alvo === String(userId)) {
         playFollowSound();
@@ -83,6 +87,7 @@ export function iniciarNotificacoesGlobais(
 
   const chLike = supabase.channel('notif-likes-' + userId + '_' + Math.random().toString(36).slice(2, 8)) // CANAL-UNICO
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'posts' }, (p: any) => {
+      if (!ativo) return;
       if (String(p.new?.user_id) === String(userId) && (p.new?.likes || 0) > (p.old?.likes || 0)) {
         playLikeSound();
         mostrarToast('Sua foto foi curtida!');
@@ -92,6 +97,11 @@ export function iniciarNotificacoesGlobais(
     .subscribe();
 
   return () => {
+    ativo = false;
+    onUnread(0);
+    document.title = 'Libido';
+    const t = document.getElementById('libido-toast') as HTMLElement | null;
+    if (t) t.style.opacity = '0';
     unsub();
     supabase.removeChannel(chFollow);
     supabase.removeChannel(chLike);

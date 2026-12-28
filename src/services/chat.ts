@@ -1,13 +1,15 @@
 import { supabase } from './supabase';
 import { Message } from '../types';
 import { isDemoId } from '../demo';
+import { parseTimestampUtcMs } from '../utils/presenceText';
 
 const mapSupabaseToMessage = (row: any): Message => ({
   id: String(row.id),
   from: row.sender_id,
   to: row.receiver_id,
   text: row.content,
-  createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+  // Timestamp sem fuso do banco e UTC; new Date() puro leria como hora local (+3h no BR).
+  createdAt: parseTimestampUtcMs(row.created_at) ?? Date.now(),
   status: row.status || 'sent'
 });
 
@@ -23,6 +25,16 @@ const notifyListeners = (msgs: Message[]) => {
     }
   });
 };
+
+export const ordenarMensagens = <T extends { id: string; createdAt: number }>(msgs: T[]): T[] => {
+  const porId = new Map<string, T>();
+  for (const m of msgs || []) porId.set(String(m.id), m);
+  return Array.from(porId.values()).sort((a, b) =>
+    a.createdAt - b.createdAt || String(a.id).localeCompare(String(b.id)));
+};
+
+export const contarNaoLidas = (msgs: any[], userId: string): number =>
+  ordenarMensagens(msgs || []).filter((m: any) => m.to === userId && m.status !== 'read').length;
 
 export const sendMessage = async (message: Omit<Message, 'id'>) => {
   message.status = message.status || 'sending';
@@ -63,6 +75,7 @@ export const sendMessage = async (message: Omit<Message, 'id'>) => {
 };
 
 let lastUserId = '';
+let fetchSeq = 0;
 
 let _ocultasCache: { uid: string; at: number; ids: Set<string> } = { uid: "", at: 0, ids: new Set<string>() };
 export const invalidarOcultas = () => { _ocultasCache = { uid: "", at: 0, ids: new Set<string>() }; };
@@ -82,10 +95,12 @@ const ocultasDoUsuario = async (uid: string): Promise<Set<string>> => {
 
 const fetchAndNotifyAll = async () => {
   if (!lastUserId) return;
+  const seq = ++fetchSeq;
+  const uid = lastUserId;
 
-  if (isDemoId(lastUserId)) {
+  if (isDemoId(uid)) {
     const relevantDemo = demoMessages.filter(
-      m => m.from === lastUserId || m.to === lastUserId
+      m => m.from === uid || m.to === uid
     );
     notifyListeners(relevantDemo);
     return;
@@ -95,31 +110,32 @@ const fetchAndNotifyAll = async () => {
     const { data, error } = await supabase
       .from('messages')
       .select('*')
-      .or(`sender_id.eq.${lastUserId},receiver_id.eq.${lastUserId}`)
+      .or(`sender_id.eq.${uid},receiver_id.eq.${uid}`)
       .order('created_at', { ascending: false })
       .limit(2000);
 
     if (error) throw error;
 
     if (data) {
-      const ocultas = await ocultasDoUsuario(lastUserId);
+      const ocultas = await ocultasDoUsuario(uid);
       let msgs = data
         .filter((r: any) => !r.apagada_para_todos)
         .map(mapSupabaseToExpandida)
         .filter((m: any) => !ocultas.has(String(m.id)))
         .reverse();
       const relevantDemo = demoMessages.filter(
-        m => m.from === lastUserId || m.to === lastUserId
+        m => m.from === uid || m.to === uid
       );
-      msgs = [...msgs, ...relevantDemo];
+      if (seq !== fetchSeq || uid !== lastUserId) return; // resposta velha nao volta badge/lista
+      msgs = ordenarMensagens([...msgs, ...relevantDemo]);
       notifyListeners(msgs);
     }
   } catch (err: any) {
     console.warn('[CHAT-FETCH] falha ao buscar mensagens (possivel erro de rede):', err?.message || err);
     const relevantDemo = demoMessages.filter(
-      m => m.from === lastUserId || m.to === lastUserId
+      m => m.from === uid || m.to === uid
     );
-    if (relevantDemo.length) notifyListeners(relevantDemo);
+    if (seq === fetchSeq && uid === lastUserId && relevantDemo.length) notifyListeners(ordenarMensagens(relevantDemo));
   }
 };
 
@@ -169,6 +185,7 @@ export const listenAllUserMessages = (
 
   return () => {
     listeners = listeners.filter(cb => cb !== callback);
+    if (!listeners.length && lastUserId === userId) { lastUserId = ''; fetchSeq++; }
     if (channel) {
       try {
         supabase.removeChannel(channel);
@@ -199,6 +216,7 @@ export const markMessagesAsDelivered = async (userId: string) => {
       .eq('receiver_id', userId)
       .eq('status', 'sent');
     if (error) console.error('TICKS-MARK delivered falhou:', error?.message || error);
+    else void fetchAndNotifyAll();
   } catch (err: any) {
     console.warn('TICKS-MARK delivered rede falhou:', err?.message || err);
   }
@@ -217,6 +235,7 @@ export const markMessagesAsRead = async (userId: string, partnerId?: string) => 
 
     const { error } = await q;
     if (error) console.error('TICKS-MARK read falhou:', error?.message || error);
+    else void fetchAndNotifyAll(); // badge cai ja, sem esperar poll/realtime
   } catch (err: any) {
     console.warn('TICKS-MARK read rede falhou:', err?.message || err);
   }
@@ -259,7 +278,7 @@ export const listarMensagensExpandidas = async (
     if (error) throw error;
     if (!data) return [];
 
-    return data.map(mapSupabaseToExpandida).reverse();
+    return ordenarMensagens(data.map(mapSupabaseToExpandida));
   } catch (err: any) {
     console.error('listarMensagensExpandidas falhou:', err?.message || err);
     return [];

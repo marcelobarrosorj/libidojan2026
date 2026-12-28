@@ -183,7 +183,7 @@ export async function carregarRadarMapa(raioKm: number | null = null): Promise<P
             peerId: uid,
             nickname: r.nickname || 'Usuário',
             foto: r.photo_url ? String(r.photo_url).trim() : null,
-            online: r.online === true,
+            online: r.last_seen ? isUserOnline({ is_online: r.online, last_seen: r.last_seen }) : r.online === true,
             lastSeen: r.last_seen || null,
             faixa: fx.faixa,
             ordem: r.ordem ?? fx.ordem,

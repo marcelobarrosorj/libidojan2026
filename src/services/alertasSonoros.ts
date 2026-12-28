@@ -58,6 +58,13 @@ function mostrarAviso(titulo: string, sub: string): void {
   } catch (e) { console.error(e); }
 }
 
+export function deveAvisarNovaMensagem(meuIdAtual: string | null, linha: any): boolean {
+  if (!meuIdAtual || !linha) return false;
+  const de = linha.sender_id || linha.de_id || linha.from_user || null;
+  const para = linha.receiver_id || linha.para_id || linha.to_user || null;
+  return !!para && String(para) === String(meuIdAtual) && String(de || '') !== String(meuIdAtual);
+}
+
 function escutarMensagens(): void {
   try {
     supabase
@@ -68,9 +75,7 @@ function escutarMensagens(): void {
         function (payload: any) {
           const linha = payload && payload.new ? payload.new : null;
           if (!linha) return;
-          const de = linha.sender_id || linha.de_id || linha.from_user || null;
-          if (meuId && de && de === meuId) return;
-        const para = linha.receiver_id || null; if (meuId && para && para !== meuId) return;
+          if (!deveAvisarNovaMensagem(meuId, linha)) return;
         const chave = String(linha.id || linha.message_id || Math.random());
         if (jaTocados[chave]) return;
         jaTocados[chave] = true;

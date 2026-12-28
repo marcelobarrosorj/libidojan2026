@@ -1,6 +1,8 @@
 // FONTE UNICA DE VERDADE para quem aparece no app.
 // Toda tela (Feed, Radar, Mapa, Perfil) deve usar estas funcoes.
 
+import { isUserOnline } from '../utils/presenceText';
+
 export type PerfilBruto = Record<string, any>;
 
 /** Perfil valido para aparecer em QUALQUER tela. */
@@ -12,19 +14,9 @@ export function perfilVisivel(p: PerfilBruto | null | undefined): boolean {
   return true;
 }
 
-/** Considera online se qualquer um dos campos indicar atividade recente. */
+/** Mesma regra de todas as telas: flag online + presenca recente. */
 export function estaOnline(p: PerfilBruto | null | undefined, janelaMin = 5): boolean {
-  if (!p) return false;
-  if (p.is_online === true) return true;
-  const agora = Date.now();
-  const limite = janelaMin * 60 * 1000;
-  for (const campo of ['online_at', 'last_seen', 'last_active', 'last_seen_at']) {
-    const v = p[campo];
-    if (!v) continue;
-    const t = new Date(v).getTime();
-    if (!isNaN(t) && agora - t <= limite) return true;
-  }
-  return false;
+  return isUserOnline(p, janelaMin);
 }
 
 /** Lista de fotos normalizada, nunca vazia se houver ao menos uma. */
