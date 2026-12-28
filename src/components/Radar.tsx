@@ -57,7 +57,9 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
   const [avisoOnline, setAvisoOnline] = useState<string | null>(null);
 
   const onlineOutros = useMemo(() => operators.filter((u) => isUserOnline(u)).length, [operators]);
-  const onlineCount = onlineOutros + (userId ? 1 : 0);
+  // Contagem = outros online, igual a Busca; proprio usuario nao entra
+  // (antes +1 incondicional: Radar 1 x Busca 0 com ninguem online).
+  const onlineCount = onlineOutros;
   const operatorsVisiveis = useMemo(
     () => (soOnline && onlineOutros > 0 ? operators.filter((u) => isUserOnline(u)) : operators),
     [operators, soOnline, onlineOutros]

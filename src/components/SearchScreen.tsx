@@ -99,7 +99,10 @@ export function SearchScreen(props: any) {
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
 
-  const totalOnlineAgora = todosPerfis.filter((u) => isUserOnline(u)).length;
+  const meuIdBusca = String(props?.userId || props?.currentUser?.user_id || props?.currentUser?.id || '');
+  // Mesma regra do Radar: conta outros online, nunca o proprio usuario.
+  const totalOnlineAgora = todosPerfis.filter((u) =>
+    isUserOnline(u) && String(u.user_id || u.id || '') !== meuIdBusca).length;
 
   const temFiltroAtivo = Boolean(
     perfilFiltro !== '' ||

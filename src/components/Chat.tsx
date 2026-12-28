@@ -42,6 +42,15 @@ import { dedupeMensagens } from "../utils/dedupe";
 import { isUserOnline, formatarTempoOffline } from "../utils/presenceText";
 import { montarComCitacao, parseCitacao, textoSemCitacao } from "../utils/citacao";
 
+
+// Timestamp futuro (relogio remetente adiantado) nunca exibe hora futura.
+const horaExibicao = (ms: number) =>
+  new Date(Math.min(Number(ms) || 0, Date.now())).toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+const instanteLeitura = (m: any) => Math.min(Number(m?.createdAt) || 0, Date.now());
+
 interface ChatProps {
   user?: User;
   userId?: string;
@@ -421,7 +430,12 @@ export function Chat({
       const userMsgs = allMessages.filter(
         (m) => (m.from === id && m.to === userId) || (m.to === id && m.from === userId)
       );
-      const lastMsg = userMsgs.length > 0 ? userMsgs[userMsgs.length - 1] : null;
+      const lastMsg = userMsgs.length > 0
+        ? [...userMsgs].sort((a, b) =>
+            instanteLeitura(a) - instanteLeitura(b)
+            || Number((a as any).createdAtOriginal ?? a.createdAt) - Number((b as any).createdAtOriginal ?? b.createdAt)
+            || String(a.id).localeCompare(String(b.id)))[userMsgs.length - 1]
+        : null;
       return {
         id,
         name: u.nickname || u.name || "User",
@@ -431,22 +445,17 @@ export function Chat({
           (u as any)?.photos?.[0] ||
           "https://api.dicebear.com/7.x/avataaars/svg?seed=fallback",
         lastMessage: lastMsg ? previewFor(lastMsg.text, lastMsg.from, userId) : "Iniciar conversa",
-        time: lastMsg
-          ? new Date(lastMsg.createdAt).toLocaleTimeString("pt-BR", {
-              hour: "2-digit",
-              minute: "2-digit",
-            })
-          : "",
+        time: lastMsg ? horaExibicao(lastMsg.createdAt) : "",
         unread: userMsgs.filter((m) => m.to === userId && m.status !== "read").length,
         online: isUserOnline(u),
         lastSeen: (u as any)?.last_seen || (u as any)?.updated_at || null,
-        lastMessageTime: lastMsg ? lastMsg.createdAt : 0,
+        lastMessageTime: lastMsg ? instanteLeitura(lastMsg) : 0,
         rawUser: u,
       };
     })
     .filter((c) => c.lastMessageTime > 0 || searchQuery.trim() !== "");
 
-  contacts.sort((a, b) => b.lastMessageTime - a.lastMessageTime);
+  contacts.sort((a, b) => b.lastMessageTime - a.lastMessageTime || String(a.id).localeCompare(String(b.id)));
 
   const filteredContacts = contacts.filter((c) =>
     c.name.toLowerCase().includes(searchQuery.toLowerCase())
@@ -505,10 +514,7 @@ export function Chat({
       to: m.to,
       createdAt: m.createdAt,
       text: m.text,
-      time: new Date(m.createdAt).toLocaleTimeString("pt-BR", {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
+      time: horaExibicao(m.createdAt),
       fromMe: m.from === userId,
       viewed: !!(m as any).viewedAt,
       status: (m.status as any) || "sent",
