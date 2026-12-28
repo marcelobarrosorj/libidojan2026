@@ -104,7 +104,7 @@ export function Forum({ isPremium, onShowPremiumModal, userId }: ForumProps) {
             {replies.map(r => (
               <div key={r.id} className="bg-[var(--libido-surface-2)]/60 border border-[var(--libido-border)] rounded-2xl p-3">
                 <p className="text-xs text-[var(--libido-text)]">{r.content}</p>
-                <p className="text-[9px] text-[var(--libido-muted)] opacity-50 mt-1">{new Date(r.created_at).toLocaleString('pt-BR')}</p>
+                <p className="text-[9px] text-[var(--libido-muted)] opacity-50 mt-1">{new Date(Math.min(new Date(r.created_at).getTime() || Date.now(), Date.now())).toLocaleString('pt-BR')}</p>
               </div>
             ))}
           </div>
@@ -162,7 +162,7 @@ export function Forum({ isPremium, onShowPremiumModal, userId }: ForumProps) {
                   <div className="flex-1 min-w-0">
                     <h3 className="text-xs font-black text-[var(--libido-text)] truncate">{thread.title}</h3>
                     <p className="text-[9px] text-[var(--libido-muted)] opacity-50 font-semibold mt-1">
-                      {new Date(thread.created_at).toLocaleDateString('pt-BR')}
+                      {new Date(Math.min(new Date(thread.created_at).getTime() || Date.now(), Date.now())).toLocaleDateString('pt-BR')}
                     </p>
                   </div>
                   <ChevronRight size={14} className="text-[var(--libido-text)]/20 flex-shrink-0 mt-1" />

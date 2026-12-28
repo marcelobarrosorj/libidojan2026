@@ -324,7 +324,7 @@ export function Chat({
       }
       const recebidas = messages.filter((m) => m.to === userId);
       if (recebidas.length > 0) {
-        const maxT = Math.max(...recebidas.map((m) => m.createdAt));
+        const maxT = Math.max(...recebidas.map((m) => Math.min(m.createdAt, Date.now())));
         if (lastReceivedAt.current > 0 && maxT > lastReceivedAt.current) playMessageSound();
         lastReceivedAt.current = maxT;
       }
