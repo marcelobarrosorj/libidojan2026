@@ -78,8 +78,8 @@ export function PinRecovery({ userId, onDone, onCancel }: Props) {
           </>
         ) : (
           <>
-            <input type="text" inputMode="numeric" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} placeholder="Novo PIN" className={campo + ' text-center tracking-[0.5em] text-lg'} />
-            <input type="text" inputMode="numeric" maxLength={4} value={conf} onChange={(e) => setConf(e.target.value.replace(/\D/g, ''))} placeholder="Repita o PIN" className={campo + ' text-center tracking-[0.5em] text-lg'} />
+            <input type="password" inputMode="numeric" autoComplete="new-password" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} placeholder="Novo PIN" className={campo + ' text-center tracking-[0.5em] text-lg'} />
+            <input type="password" inputMode="numeric" autoComplete="new-password" maxLength={4} value={conf} onChange={(e) => setConf(e.target.value.replace(/\D/g, ''))} placeholder="Repita o PIN" className={campo + ' text-center tracking-[0.5em] text-lg'} />
             <button onClick={salvar} disabled={carregando} className="w-full py-3 rounded-2xl bg-[var(--libido-accent)] text-black font-black text-[11px] uppercase tracking-widest disabled:opacity-40">
               {carregando ? 'Salvando...' : 'Salvar novo PIN'}
             </button>

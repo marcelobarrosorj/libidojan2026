@@ -20,6 +20,7 @@ import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
 import { formatarCidadeBairro } from '../services/localizacao';
 import { obterCheckinAtivo } from '../services/checkin';
 import { CheckinModal } from './CheckinModal';
+import { saudacaoPorHorario } from '../utils/saudacao';
 
 interface FeedProps {
   currentUser?: User | null;
@@ -230,7 +231,7 @@ export function Feed({ isPremium, onShowPremiumModal, navigate, currentUser }: F
   return (
     <div className="flex-1 flex flex-col p-5 bg-[var(--libido-bg)] text-[var(--libido-text)] overflow-y-auto no-scrollbar min-h-0">
       <div className="flex flex-col mb-6 mt-2">
-        <div className="text-[var(--libido-accent)] text-[10px] font-bold tracking-[0.2em] uppercase mb-1">Boa noite</div>
+        <div className="text-[var(--libido-accent)] text-[10px] font-bold tracking-[0.2em] uppercase mb-1">{saudacaoPorHorario()}</div>
         <div className="flex justify-between items-center gap-2">
           <h1 className="text-3xl font-fraunces font-medium text-[var(--libido-text)]">Descobrir</h1>
           <div className="flex items-center gap-1.5 shrink-0">
