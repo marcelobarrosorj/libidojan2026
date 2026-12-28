@@ -1,3 +1,64 @@
+import { SUPABASE_PUBLIC_CONFIG } from '../config/supabasePublic';
+
+// A foto do perfil chega em formatos diferentes conforme a origem do
+// registro (cadastro, galeria, legado): photo_url/avatar_url/avatar,
+// photos/gallery como array, string JSON, lista de objetos {url} ou
+// caminho relativo do bucket "photos". A Busca Avancada so lia
+// photo_url/avatar e photos[0] como string, entao perfil com foto em
+// qualquer outro formato aparecia so com a inicial. Esta funcao alinha
+// a busca ao que o resto do app ja aceita (users.ts, radarMapa.ts).
+function candidatosFoto(valor: any, saida: string[]): void {
+  if (!valor) return;
+  if (Array.isArray(valor)) {
+    valor.forEach((item) => candidatosFoto(item, saida));
+    return;
+  }
+  if (typeof valor === 'object') {
+    candidatosFoto(valor.url || valor.src || valor.photo_url || valor.path, saida);
+    return;
+  }
+  const texto = String(valor).trim();
+  if (!texto) return;
+  if (texto.startsWith('[') || texto.startsWith('{')) {
+    try {
+      candidatosFoto(JSON.parse(texto), saida);
+      return;
+    } catch {
+      return;
+    }
+  }
+  saida.push(texto);
+}
+
+function normalizarUrlFoto(texto: string): string {
+  if (/^https?:\/\//i.test(texto) || texto.startsWith('data:') || texto.startsWith('blob:')) return texto;
+  if (texto.startsWith('//')) return `https:${texto}`;
+  // Caminho relativo do Storage (ex.: "<user_id>/123-foto.jpg") ou
+  // caminho ja com o prefixo do bucket.
+  const caminho = texto.replace(/^\/+/, '').replace(/^photos\//, '');
+  return `${SUPABASE_PUBLIC_CONFIG.url}/storage/v1/object/public/photos/${caminho}`;
+}
+
+function ehPlaceholder(url: string): boolean {
+  return url.includes('dicebear.com') || url.includes('photo-1534528741775');
+}
+
+export function extrairFotoPerfil(u: any): string | null {
+  if (!u) return null;
+  const brutos: string[] = [];
+  candidatosFoto(u.photo_url, brutos);
+  candidatosFoto(u.avatar_url, brutos);
+  candidatosFoto(u.avatar, brutos);
+  candidatosFoto(u.profile_photo_url, brutos);
+  candidatosFoto(u.image_url, brutos);
+  candidatosFoto(u.photos, brutos);
+  candidatosFoto(u.gallery, brutos);
+  candidatosFoto(u.foto, brutos);
+  const urls = brutos.map(normalizarUrlFoto);
+  // Foto real ganha de placeholder (dicebear/unsplash) gravado no cadastro.
+  return urls.find((url) => !ehPlaceholder(url)) || urls[0] || null;
+}
+
 export function sanitizarPerfil(u: any) {
   if (!u) return { nome: 'Membro Liberal', bioLimpa: '', isCasal: false, isHomem: false, isMulher: false, orientacao: 'Liberal', statusLabel: 'Membro', foto: null };
 
@@ -47,6 +108,6 @@ export function sanitizarPerfil(u: any) {
     isMulher,
     orientacao: u.sexual_orientation || u.orientation || 'Liberal',
     statusLabel,
-    foto: u.photo_url || u.avatar_url || u.avatar || (Array.isArray(u.photos) && u.photos[0]) || null
+    foto: extrairFotoPerfil(u)
   };
 }
