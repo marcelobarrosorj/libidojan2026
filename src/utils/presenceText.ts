@@ -14,11 +14,15 @@ export function parseTimestampUtcMs(raw: any): number | null {
 
 function extrairLastSeenMs(u: any): number | null {
   if (!u) return null;
-  const raw = u.last_seen ?? u.lastSeen ?? u.last_active ?? u.online_at ?? u.updated_at ?? u.updatedAt ?? null;
-  return parseTimestampUtcMs(raw);
+  // Presenca usa o sinal mais recente entre os campos de presenca; updated_at
+  // (perfil/localizacao) so entra se nao houver nenhum sinal de presenca.
+  const presenca = [u.last_seen, u.lastSeen, u.last_active, u.last_seen_at, u.online_at]
+    .map(parseTimestampUtcMs).filter((v): v is number => v !== null);
+  if (presenca.length) return Math.max(...presenca);
+  return parseTimestampUtcMs(u.updated_at ?? u.updatedAt ?? null);
 }
 
-export function isUserOnline(u: any): boolean {
+export function isUserOnline(u: any, janelaMin = 5): boolean {
   if (!u) return false;
   if (u.is_online === false || u.isOnline === false || u.online === false) return false;
   const temFlagTrue = u.is_online === true || u.isOnline === true || u.online === true;
@@ -26,7 +30,7 @@ export function isUserOnline(u: any): boolean {
   const ms = extrairLastSeenMs(u);
   if (ms === null) return false;
   const diff = Date.now() - ms;
-  return diff >= -60000 && diff <= JANELA_ONLINE_MS;
+  return diff >= -60000 && diff <= janelaMin * 60 * 1000;
 }
 
 export function formatarTempoOffline(u: any): string {
