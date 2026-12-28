@@ -2,15 +2,18 @@ import { supabase } from './supabase';
 import { Message } from '../types';
 import { isDemoId } from '../demo';
 import { parseTimestampUtcMs } from '../utils/presenceText';
+import { agoraRealMs, clampFuturoMs, sincronizarRelogioServidor } from '../utils/relogio';
 
 // Relogio do remetente adiantado grava created_at futuro (ex.: lista 15:48
 // as 15:18). Leitura normaliza: exibicao/ordenacao nunca passam de agora,
 // sem alterar o dado gravado; original fica p/ ordem relativa entre futuros.
-export const normalizarCreatedAtLeitura = (ms: number, agora = Date.now()): number =>
-  Number.isFinite(ms) && ms > 0 ? Math.min(ms, agora) : agora;
+// Agora = hora do servidor (relogio.ts): relogio do aparelho adiantado nao
+// pode liberar exibicao futura.
+export const normalizarCreatedAtLeitura = (ms: number, agora = agoraRealMs()): number =>
+  clampFuturoMs(ms, agora);
 
 const mapSupabaseToMessage = (row: any): Message => {
-  const bruto = parseTimestampUtcMs(row.created_at) ?? Date.now();
+  const bruto = parseTimestampUtcMs(row.created_at) ?? agoraRealMs();
   return {
     id: String(row.id),
     from: row.sender_id,
@@ -18,7 +21,7 @@ const mapSupabaseToMessage = (row: any): Message => {
     text: row.content,
     // Timestamp sem fuso do banco e UTC; new Date() puro leria como hora local (+3h no BR).
     createdAt: normalizarCreatedAtLeitura(bruto),
-    ...(bruto > Date.now() ? { createdAtOriginal: bruto } : {}),
+    ...(bruto > agoraRealMs() ? { createdAtOriginal: bruto } : {}),
     status: row.status || 'sent'
   } as Message;
 };
@@ -36,7 +39,7 @@ const notifyListeners = (msgs: Message[]) => {
   });
 };
 
-export const ordenarMensagens = <T extends { id: string; createdAt: number }>(msgs: T[], agora = Date.now()): T[] => {
+export const ordenarMensagens = <T extends { id: string; createdAt: number }>(msgs: T[], agora = agoraRealMs()): T[] => {
   const porId = new Map<string, T>();
   for (const m of msgs || []) {
     const bruto = Number((m as any).createdAtOriginal ?? m.createdAt);
@@ -124,6 +127,7 @@ const fetchAndNotifyAll = async () => {
   }
 
   try {
+    await sincronizarRelogioServidor();
     const { data, error } = await supabase
       .from('messages')
       .select('*')
