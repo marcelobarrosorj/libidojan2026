@@ -24,6 +24,7 @@ import {
   invalidarOcultas,
   markMessagesAsDelivered,
   markMessagesAsRead,
+  ordenarContatosChat,
 } from "../services/chat";
 import { getUsersByIds } from "../services/users";
 import MidiaUnica from "./MidiaUnica";
@@ -72,6 +73,7 @@ interface ChatContact {
   online: boolean;
   lastSeen?: string | null;
   lastMessageTime: number;
+  lastMessageOriginalTime?: number;
   rawUser?: any;
 }
 
@@ -429,7 +431,7 @@ export function Chat({
     markMessagesAsRead(userId, activeChat);
   }, [userId, activeChat, allMessages]);
 
-  const contacts: ChatContact[] = otherUsers
+  let contacts: ChatContact[] = otherUsers
     .map((u) => {
       const id = u.user_id || u.id || "";
       const userMsgs = allMessages.filter(
@@ -455,12 +457,16 @@ export function Chat({
         online: isUserOnline(u),
         lastSeen: (u as any)?.last_seen || (u as any)?.updated_at || null,
         lastMessageTime: lastMsg ? instanteLeitura(lastMsg) : 0,
+        lastMessageOriginalTime: lastMsg
+          ? Number((lastMsg as any).createdAtOriginal ?? lastMsg.createdAt) || 0
+          : 0,
         rawUser: u,
       };
     })
     .filter((c) => c.lastMessageTime > 0 || searchQuery.trim() !== "");
 
-  contacts.sort((a, b) => b.lastMessageTime - a.lastMessageTime || String(a.id).localeCompare(String(b.id)));
+  // Cronologica decrescente, independente de nao lidas (badge mantido).
+  contacts = ordenarContatosChat(contacts);
 
   const filteredContacts = contacts.filter((c) =>
     c.name.toLowerCase().includes(searchQuery.toLowerCase())
