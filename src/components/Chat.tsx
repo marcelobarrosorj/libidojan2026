@@ -43,15 +43,14 @@ import { isUserOnline, formatarTempoOffline } from "../utils/presenceText";
 import { montarComCitacao, parseCitacao, textoSemCitacao } from "../utils/citacao";
 import { uploadPhoto } from "../services/uploadPhoto";
 import { FOTO_ACCEPT, validarFoto } from "../utils/fotoUpload";
+import { clampFuturoMs, horaExibicaoMs, sincronizarRelogioServidor } from "../utils/relogio";
 
 
-// Timestamp futuro (relogio remetente adiantado) nunca exibe hora futura.
-const horaExibicao = (ms: number) =>
-  new Date(Math.min(Number(ms) || 0, Date.now())).toLocaleTimeString("pt-BR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-const instanteLeitura = (m: any) => Math.min(Number(m?.createdAt) || 0, Date.now());
+// Timestamp futuro nunca exibe hora futura — clamp contra a hora do
+// SERVIDOR (relogio.ts), nao Date.now() do aparelho: aparelho adiantado
+// exibia 15:48 as 15:18 reais mesmo com clamp local.
+const horaExibicao = (ms: number) => horaExibicaoMs(Number(ms) || 0);
+const instanteLeitura = (m: any) => clampFuturoMs(Number(m?.createdAt) || 0);
 
 interface ChatProps {
   user?: User;
@@ -318,7 +317,7 @@ export function Chat({
     if (!userId) return;
     const unsubscribe = listenAllUserMessages(userId, async (messages) => {
       const assinatura = (messages || [])
-        .map((m: any) => String(m.id) + ":" + (m.status || "") + ":" + (m.apagada_para_todos ? 1 : 0))
+        .map((m: any) => String(m.id) + ":" + (m.status || "") + ":" + (m.apagada_para_todos ? 1 : 0) + ":" + (m.createdAt || 0))
         .join("|");
       if (assinatura !== assinaturaMsgs.current) {
         assinaturaMsgs.current = assinatura;
@@ -326,7 +325,7 @@ export function Chat({
       }
       const recebidas = messages.filter((m) => m.to === userId);
       if (recebidas.length > 0) {
-        const maxT = Math.max(...recebidas.map((m) => Math.min(m.createdAt, Date.now())));
+        const maxT = Math.max(...recebidas.map((m) => clampFuturoMs(m.createdAt)));
         if (lastReceivedAt.current > 0 && maxT > lastReceivedAt.current) playMessageSound();
         lastReceivedAt.current = maxT;
       }
@@ -398,6 +397,10 @@ export function Chat({
     }
     return base;
   })();
+
+  useEffect(() => {
+    void sincronizarRelogioServidor();
+  }, []);
 
   useEffect(() => {
     if (!userId) return;
