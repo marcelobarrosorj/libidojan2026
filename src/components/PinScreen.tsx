@@ -11,7 +11,6 @@ interface PinScreenProps {
 
 export function PinScreen({ userId, mode, onSuccess }: PinScreenProps) {
   const [recuperar, setRecuperar] = useState(false);
-  void userId;
   const [step, setStep] = useState<'enter' | 'confirm'>('enter');
   const [pin, setPin] = useState(['', '', '', '']);
   const [confirmPin, setConfirmPin] = useState(['', '', '', '']);
@@ -100,9 +99,13 @@ export function PinScreen({ userId, mode, onSuccess }: PinScreenProps) {
 
   const savePin = async (pinCode: string) => {
     try {
-      const { error: dbError } = await (supabase as any).rpc('definir_pin', { p_pin: pinCode });
+      const { data, error: dbError } = await (supabase as any).rpc('definir_pin', { p_pin: pinCode });
 
       if (dbError) throw dbError;
+      if (!data || data.ok !== true) throw new Error(data?.erro || 'Nao foi possivel salvar o PIN.');
+      const { data: check, error: checkError } = await (supabase as any).rpc('verificar_pin', { p_pin: pinCode });
+      if (checkError) throw checkError;
+      if (!check || check.ok !== true) throw new Error('PIN salvo nao confirmou. Tente novamente.');
       onSuccess();
     } catch (err: any) {
       setError('Erro ao salvar PIN: ' + err.message);
@@ -157,7 +160,7 @@ export function PinScreen({ userId, mode, onSuccess }: PinScreenProps) {
 
   const isCreateMode = mode === 'create';
   if (recuperar) {
-    return <PinRecovery onDone={() => { setRecuperar(false); onSuccess(); }} onCancel={() => setRecuperar(false)} />;
+    return <PinRecovery userId={userId} onDone={() => { setRecuperar(false); onSuccess(); }} onCancel={() => setRecuperar(false)} />;
   }
 
   const title = isCreateMode

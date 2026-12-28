@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { Shield, ArrowLeft } from 'lucide-react';
 import { supabase } from '../services/supabase';
 
-type Props = { onDone: () => void; onCancel: () => void };
+type Props = { userId: string; onDone: () => void; onCancel: () => void };
 
-export function PinRecovery({ onDone, onCancel }: Props) {
+export function PinRecovery({ userId, onDone, onCancel }: Props) {
   const [etapa, setEtapa] = useState<'auth' | 'novo'>('auth');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
@@ -18,8 +18,16 @@ export function PinRecovery({ onDone, onCancel }: Props) {
     if (!email.trim() || !senha) { setErro('Informe e-mail e senha.'); return; }
     setCarregando(true);
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password: senha });
+      const emailLimpo = email.trim().toLowerCase();
+      const { data: sessao } = await supabase.auth.getSession();
+      const atual = sessao?.session?.user;
+      if (!atual || (userId && atual.id !== userId) || (atual.email || '').toLowerCase() !== emailLimpo) {
+        setErro('Use o e-mail da conta que esta bloqueada pelo PIN.');
+        return;
+      }
+      const { data, error } = await supabase.auth.signInWithPassword({ email: emailLimpo, password: senha });
       if (error) { setErro('E-mail ou senha incorretos.'); }
+      else if (!data?.user || (userId && data.user.id !== userId)) { setErro('A confirmacao nao corresponde a esta conta.'); }
       else { setEtapa('novo'); setSenha(''); }
     } catch (e: any) {
       setErro(e?.message || 'Falha ao confirmar identidade.');
@@ -34,8 +42,13 @@ export function PinRecovery({ onDone, onCancel }: Props) {
     try {
       const { data, error } = await (supabase as any).rpc('definir_pin', { p_pin: pin });
       if (error) { setErro('Erro ao salvar: ' + error.message); }
-      else if (data && data.ok === false) { setErro(data.erro || 'Nao foi possivel salvar.'); }
-      else { onDone(); }
+      else if (!data || data.ok !== true) { setErro(data?.erro || 'Nao foi possivel salvar.'); }
+      else {
+        const { data: check, error: checkError } = await (supabase as any).rpc('verificar_pin', { p_pin: pin });
+        if (checkError) { setErro('Erro ao confirmar: ' + checkError.message); }
+        else if (!check || check.ok !== true) { setErro('O novo PIN nao confirmou. Tente salvar novamente.'); }
+        else { onDone(); }
+      }
     } catch (e: any) {
       setErro(e?.message || 'Erro ao salvar o PIN.');
     } finally { setCarregando(false); }
