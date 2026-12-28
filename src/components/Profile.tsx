@@ -8,7 +8,7 @@ import { User } from '../types';
 import { ProtectedImage } from './ProtectedImage';
 import { formatUserNumber } from '../utils/formatUserNumber';
 import { calcularIdade } from '../services/idade';
-import { excluirPostPorFoto, garantirPostDaFoto } from '../services/posts';
+import { excluirPostPorFoto } from '../services/posts';
 import { contarVisitas, listarVisitantes } from '../services/visits';
 import ExcluirConta from './ExcluirConta';
 import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
@@ -258,23 +258,9 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
         );
       }
 
-      const resFeed: any = await garantirPostDaFoto(userId, url, '');
-      const okFeed = typeof resFeed === 'boolean' ? resFeed : Boolean(resFeed?.ok);
-
       setEditingImageUrl(null);
       window.dispatchEvent(new Event('profileUpdated'));
-      window.dispatchEvent(new Event('feedUpdated'));
-
-      if (okFeed) {
-        alert(
-          isEditingAvatar
-            ? 'Foto do perfil atualizada, salva na galeria e publicada no feed!'
-            : 'Foto adicionada à galeria e publicada no feed!'
-        );
-      } else {
-        const detalhe = typeof resFeed === 'object' && resFeed?.erro ? ` (${resFeed.erro})` : '';
-        alert(`Foto salva na galeria, mas houve falha ao publicar no feed${detalhe}.`);
-      }
+      alert(isEditingAvatar ? 'Foto do perfil atualizada e salva na galeria secreta.' : 'Foto adicionada à galeria secreta. Ela não foi publicada no feed.');
     } catch (err: any) {
       alert('Erro ao salvar foto: ' + err.message);
     } finally {

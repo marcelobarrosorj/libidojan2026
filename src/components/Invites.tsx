@@ -25,7 +25,7 @@ export function Invites({ currentUser, userId }: InvitesProps) {
     } catch { setMsgResgate('Erro ao resgatar. Tente novamente.'); }
   };
   const inviteCode = `LIB-${(userId || 'XXXX').slice(0, 4).toUpperCase()}`;
-  const inviteLink = `https://libidoapp.com.br/invite/${inviteCode}`;
+  const inviteLink = `https://libidoapp.com.br/?ref=${inviteCode}`;
 
   const copyCode = () => {
     navigator.clipboard.writeText(inviteLink).catch(() => {});

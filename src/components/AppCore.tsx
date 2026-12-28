@@ -42,7 +42,7 @@ export function AppCore({
 
   const premiumUntilStr = (currentUser as any)?.premium_until || '';
   const premiumUntilMs = premiumUntilStr ? new Date(premiumUntilStr).getTime() : 0;
-  const premiumValido = !premiumUntilMs || premiumUntilMs > Date.now();
+  const premiumValido = !premiumUntilStr || (Number.isFinite(premiumUntilMs) && premiumUntilMs > Date.now());
   const _u = (currentUser as any) || {};
   const _banido = _u.is_banned === true;
   const _excluido = _u.is_deleted === true;
@@ -52,7 +52,7 @@ export function AppCore({
     !_banido &&
     !_excluido &&
     (isOwner ||
-      _flagPremium ||
+      (_flagPremium && premiumValido) ||
       !!hasActiveSubscription ||
       (userPlan === 'premium' && premiumValido) ||
       userPlan === 'owner' ||

@@ -428,7 +428,7 @@ export function ViewProfile({ user, navigate, isPremium, currentUser }: ViewProf
 
       {galleryViewerIndex !== null && userPhotos[galleryViewerIndex] && (
         <PhotoGallery
-          photos={userPhotos as string[]}
+          photos={(isPremium ? userPhotos : userPhotos.slice(0, 1)) as string[]}
           initialIndex={galleryViewerIndex}
           onClose={() => setGalleryViewerIndex(null)}
           currentUser={currentUser}
