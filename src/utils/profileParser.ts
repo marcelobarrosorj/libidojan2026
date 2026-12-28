@@ -94,8 +94,8 @@ export function sanitizarPerfil(u: any) {
     isCasal = true;
   }
 
-  const isHomem = !isCasal && (genderStr.includes('homem') || genderStr.includes('male') || genderStr.includes('solteiro') || statusStr.includes('solteiro'));
-  const isMulher = !isCasal && (genderStr.includes('mulher') || genderStr.includes('female') || genderStr.includes('solteira') || statusStr.includes('solteira') || genderStr.includes('feminina'));
+  const isMulher = !isCasal && /(mulher|female|feminino|feminina|solteira)/.test(genderStr);
+  const isHomem = !isCasal && !isMulher && /(homem|male|masculino|masculina|solteiro)/.test(genderStr);
 
   const statusLabel = isCasal ? 'Casal' : (isHomem ? 'Solteiro (Ele)' : (isMulher ? 'Solteira (Ela)' : 'Membro'));
 
