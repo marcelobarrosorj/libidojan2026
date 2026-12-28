@@ -9,6 +9,7 @@ import { isUserOnline, parseTimestampUtcMs } from '../utils/presenceText';
 import { estaOnline } from '../services/visibilidade';
 import { ordenarMensagens, contarNaoLidas, normalizarCreatedAtLeitura } from '../services/chat';
 import { saudacaoPorHorario } from '../utils/saudacao';
+import { extrairBundleAtual, deveRecarregar } from '../services/atualizacaoApp';
 
 describe('bateria bugs', () => {
   it('toast nova mensagem nao vaza deslogado nem para outra conta', () => {
@@ -55,5 +56,14 @@ describe('bateria bugs', () => {
     const ord = ordenarMensagens(msgs as any, agora);
     expect(ord.map(m => m.id)).toEqual(['r', 'f1', 'f2']);
     expect(Math.max(...ord.map(m => m.createdAt))).toBe(agora);
+  });
+  it('sessao aberta detecta bundle novo e recarrega uma vez', () => {
+    const html = '<script type="module" crossorigin src="/assets/index-Bnu-aa10.js"></script>';
+    expect(extrairBundleAtual(html)).toBe('assets/index-Bnu-aa10.js');
+    expect(extrairBundleAtual('<html></html>')).toBeNull();
+    expect(deveRecarregar('assets/index-velho.js', 'assets/index-Bnu-aa10.js', null)).toBe(true);
+    expect(deveRecarregar('assets/index-Bnu-aa10.js', 'assets/index-Bnu-aa10.js', null)).toBe(false);
+    expect(deveRecarregar('assets/index-velho.js', 'assets/index-Bnu-aa10.js', 'assets/index-Bnu-aa10.js')).toBe(false);
+    expect(deveRecarregar(null, 'assets/index-Bnu-aa10.js', null)).toBe(false);
   });
 });
