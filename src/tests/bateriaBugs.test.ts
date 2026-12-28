@@ -10,6 +10,7 @@ import { estaOnline } from '../services/visibilidade';
 import { ordenarMensagens, contarNaoLidas, normalizarCreatedAtLeitura } from '../services/chat';
 import { saudacaoPorHorario } from '../utils/saudacao';
 import { extrairBundleAtual, deveRecarregar } from '../services/atualizacaoApp';
+import { __definirOffsetRelogioParaTeste, agoraRealMs, clampFuturoMs, horaExibicaoMs, sincronizarRelogioServidor } from '../utils/relogio';
 
 describe('bateria bugs', () => {
   it('toast nova mensagem nao vaza deslogado nem para outra conta', () => {
@@ -56,6 +57,28 @@ describe('bateria bugs', () => {
     const ord = ordenarMensagens(msgs as any, agora);
     expect(ord.map(m => m.id)).toEqual(['r', 'f1', 'f2']);
     expect(Math.max(...ord.map(m => m.createdAt))).toBe(agora);
+  });
+  it('relogio do aparelho adiantado: clamp usa hora do servidor, nao Date.now()', async () => {
+    // Reproduz 28/12: hora real 15:18 -03, aparelho +30min (15:48),
+    // mensagem gravada 15:48. Clamp local exibia 15:48; servidor limita.
+    const real = Date.UTC(2026, 11, 28, 18, 18);
+    const futuro = real + 30 * 60000;
+    const fetchFalso = async () => ({ headers: { get: (h: string) => h.toLowerCase() === 'date' ? new Date(real).toUTCString() : null } }) as any;
+    const t0 = Date.now();
+    await sincronizarRelogioServidor(fetchFalso, true);
+    // offset = servidor - aparelho (aparelho de teste ~hora real: offset ~ real-t0)
+    expect(Math.abs(agoraRealMs() - real)).toBeLessThan(5000);
+    expect(clampFuturoMs(futuro)).toBeLessThanOrEqual(real + 5000);
+    expect(horaExibicaoMs(futuro)).toBe('15:18');
+    expect(normalizarCreatedAtLeitura(futuro)).toBeLessThanOrEqual(real + 5000);
+    const ord = ordenarMensagens([
+      { id: 'dois', createdAt: futuro },
+      { id: 'beijo', createdAt: real - 13 * 60000 },
+    ] as any);
+    expect(ord.map(m => m.id)).toEqual(['beijo', 'dois']);
+    expect(Math.max(...ord.map(m => m.createdAt))).toBeLessThanOrEqual(real + 5000);
+    __definirOffsetRelogioParaTeste(0);
+    expect(t0).toBeGreaterThan(0);
   });
   it('sessao aberta detecta bundle novo e recarrega uma vez', () => {
     const html = '<script type="module" crossorigin src="/assets/index-Bnu-aa10.js"></script>';
