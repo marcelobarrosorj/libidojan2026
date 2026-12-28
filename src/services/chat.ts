@@ -58,20 +58,25 @@ export const contarNaoLidas = (msgs: any[], userId: string): number =>
 
 // Lista de conversas: cronologica decrescente pela ultima mensagem,
 // independente de nao lidas (badge continua no campo unread, sem fixar
-// conversa antiga no topo). Usa o instante ORIGINAL da ultima mensagem:
-// lastMessageTime e o instante de leitura com clamp de futuro, e ordenar
-// por ele jogava a conversa 15:48 (futura, clamp p/ agora da leitura)
-// abaixo da nao lida 15:05.
+// conversa antiga no topo e sem sort posterior por unread no render).
+// Chave = instante original com clamp de futuro contra a hora do
+// servidor: conversa de ontem 15:48 fica abaixo da de hoje 15:05 (o
+// rotulo mostra "ontem"), e carimbo futuro de relogio adiantado nao
+// fixa a conversa acima de mensagens que chegarem depois de agora.
+// Desempate pelo instante original e depois id (estavel).
 export const ordenarContatosChat = <T extends {
   id: string;
   lastMessageTime: number;
   lastMessageOriginalTime?: number;
   unread?: number;
-}>(contatos: T[]): T[] =>
-  [...(contatos || [])].sort((a, b) =>
-    Number(b.lastMessageOriginalTime ?? b.lastMessageTime ?? 0)
-      - Number(a.lastMessageOriginalTime ?? a.lastMessageTime ?? 0)
+}>(contatos: T[], agora: number = agoraRealMs()): T[] => {
+  const original = (c: T) => Number(c.lastMessageOriginalTime ?? c.lastMessageTime ?? 0) || 0;
+  const chave = (c: T) => clampFuturoMs(original(c), agora);
+  return [...(contatos || [])].sort((a, b) =>
+    chave(b) - chave(a)
+    || original(b) - original(a)
     || String(a.id).localeCompare(String(b.id)));
+};
 
 export const sendMessage = async (message: Omit<Message, 'id'>) => {
   message.status = message.status || 'sending';
