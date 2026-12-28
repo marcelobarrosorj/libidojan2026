@@ -13,6 +13,7 @@ import { contarVisitas, listarVisitantes } from '../services/visits';
 import ExcluirConta from './ExcluirConta';
 import { isUserOnline, formatarTempoOffline } from '../utils/presenceText';
 import { detectarLocalizacaoAtual, formatarCidadeBairro } from '../services/localizacao';
+import { FOTO_ACCEPT, validarFoto } from '../utils/fotoUpload';
 
 function extrairTextoBio(b: any): string {
   if (!b || typeof b !== 'string') return '';
@@ -214,6 +215,9 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
   const handleGalleryUpload = (e: ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || e.target.files.length === 0) return;
     const file = e.target.files[0];
+    e.target.value = '';
+    const erroFoto = validarFoto(file);
+    if (erroFoto) { alert(erroFoto); return; }
     const reader = new FileReader();
     reader.onload = (event) => {
       if (event.target?.result) {
@@ -221,8 +225,8 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
         setIsEditingAvatar(false);
       }
     };
+    reader.onerror = () => alert('Não foi possível ler a foto selecionada. Tente outra.');
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   const handleImageEdited = async (editedUrl: string) => {
@@ -411,7 +415,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
   return (
     <div className="flex-1 flex flex-col p-6 bg-[var(--libido-bg)] text-[var(--libido-text)] overflow-y-auto no-scrollbar min-h-0">
       <input type="file" id="avatar-input" accept="image/*" className="hidden" onChange={handleAvatarChange} />
-      <input type="file" id="gallery-input" accept="image/*" className="hidden" onChange={handleGalleryUpload} />
+      <input type="file" id="gallery-input" accept={FOTO_ACCEPT} aria-label="Selecionar foto para a galeria" className="hidden" onChange={handleGalleryUpload} />
 
       <div className="flex flex-col items-center text-center mt-2 relative">
         <button onClick={onLogout} className="absolute top-0 right-0 text-[var(--libido-muted)] opacity-50 hover:text-[var(--libido-text)] text-xs font-black uppercase tracking-wider">Sair</button>
@@ -625,24 +629,43 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
         <div className="flex justify-between items-center mb-1">
           <h3 className="text-xs font-black uppercase tracking-widest text-[var(--libido-muted)] opacity-70">Galeria Secreta ({userPhotos.length})</h3>
           <button
+            type="button"
             onClick={() => document.getElementById('gallery-input')?.click()}
-            className="flex items-center gap-1 text-[11px] font-bold text-[var(--libido-accent)] tracking-widest uppercase hover:underline"
+            disabled={uploading}
+            aria-label="Adicionar foto à galeria"
+            className="flex items-center gap-1.5 min-h-[44px] px-3 rounded-full border border-[var(--libido-accent)]/60 text-[11px] font-bold text-[var(--libido-accent)] tracking-widest uppercase hover:bg-[var(--libido-accent)] hover:text-black disabled:opacity-50 transition-colors"
           >
-            <Plus size={10} />
-            Postar Foto
+            <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
+            {uploading ? 'Enviando...' : 'Postar Foto'}
           </button>
         </div>
 
         {userPhotos.length === 0 ? (
-          <div
+          <button
+            type="button"
             onClick={() => document.getElementById('gallery-input')?.click()}
-            className="w-full aspect-[3/1] border border-dashed border-[var(--libido-border)] rounded-2xl flex flex-col items-center justify-center cursor-pointer hover:bg-white/[0.02] transition-colors"
+            disabled={uploading}
+            aria-label="Adicionar foto à galeria"
+            className="w-full aspect-[3/1] border border-dashed border-[var(--libido-accent)]/50 rounded-2xl flex flex-col items-center justify-center cursor-pointer hover:bg-white/[0.02] disabled:opacity-50 transition-colors"
           >
-            <Plus size={20} className="text-[var(--libido-accent)] mb-1" />
-            <span className="text-[11px] font-black uppercase text-[var(--libido-muted)] opacity-50 tracking-widest">Nenhuma foto postada. Clique para enviar!</span>
-          </div>
+            <span className="w-11 h-11 rounded-full border border-[var(--libido-accent)]/60 flex items-center justify-center mb-1">
+              <Plus size={24} strokeWidth={2.5} className="text-[var(--libido-accent)]" aria-hidden="true" />
+            </span>
+            <span className="text-[11px] font-black uppercase text-[var(--libido-muted)] opacity-50 tracking-widest">{uploading ? 'Enviando foto...' : 'Nenhuma foto postada. Clique para enviar!'}</span>
+          </button>
         ) : (
           <div className="grid grid-cols-3 gap-2 relative">
+            <button
+              type="button"
+              onClick={() => document.getElementById('gallery-input')?.click()}
+              disabled={uploading}
+              aria-label="Adicionar foto à galeria"
+              title="Adicionar foto"
+              className="aspect-square rounded-xl border border-dashed border-[var(--libido-accent)]/60 bg-[var(--libido-surface-2)]/60 flex flex-col items-center justify-center gap-1 text-[var(--libido-accent)] hover:bg-[var(--libido-accent)] hover:text-black disabled:opacity-50 transition-colors"
+            >
+              <Plus size={32} strokeWidth={2.5} aria-hidden="true" />
+              <span className="text-[10px] font-black uppercase tracking-widest">{uploading ? 'Enviando...' : 'Adicionar'}</span>
+            </button>
             {userPhotos.map((imgUrl, idx) => (
               <div key={idx} className="aspect-square rounded-xl overflow-hidden border border-[var(--libido-border)] bg-black/40 relative shadow-md">
                 <ProtectedImage

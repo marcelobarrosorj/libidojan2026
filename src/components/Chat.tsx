@@ -6,7 +6,7 @@ import {
   Send,
   Check,
   CheckCheck,
-  Camera,
+  Plus,
   Eye,
   EyeOff,
   MoreVertical,
@@ -41,6 +41,8 @@ import { supabase } from "../services/supabase";
 import { dedupeMensagens } from "../utils/dedupe";
 import { isUserOnline, formatarTempoOffline } from "../utils/presenceText";
 import { montarComCitacao, parseCitacao, textoSemCitacao } from "../utils/citacao";
+import { uploadPhoto } from "../services/uploadPhoto";
+import { FOTO_ACCEPT, validarFoto } from "../utils/fotoUpload";
 
 
 // Timestamp futuro (relogio remetente adiantado) nunca exibe hora futura.
@@ -622,18 +624,16 @@ export function Chat({
     if (!verificarAcessoEnvio()) return;
     const once = pickOnceRef.current;
     pickOnceRef.current = false;
+    const erroFoto = validarFoto(file);
+    if (erroFoto) { alert(erroFoto); return; }
     setSendingPhoto(true);
     try {
-      const path = `${userId}/chat-${Date.now()}-${file.name}`;
-      const { error } = await supabase.storage
-        .from("photos")
-        .upload(path, file, { contentType: file.type });
-      if (error) throw error;
-      const { data } = supabase.storage.from("photos").getPublicUrl(path);
+      // uploadPhoto sanitiza EXIF/GPS e confere a sessao antes de subir.
+      const publicUrl = await uploadPhoto(file, userId);
       await sendMessage({
         from: userId,
         to: activeChat,
-        text: (once ? "[FOTO1X]" : "[FOTO]") + data.publicUrl,
+        text: (once ? "[FOTO1X]" : "[FOTO]") + publicUrl,
         createdAt: Date.now(),
       });
     } catch (e: any) {
@@ -1000,7 +1000,7 @@ export function Chat({
           )}
 
           {sendingPhoto && (
-            <div className="text-center text-[12px] text-[var(--libido-muted)] opacity-70 font-bold">
+            <div role="status" aria-live="polite" className="text-center text-[12px] text-[var(--libido-muted)] opacity-70 font-bold">
               Enviando foto...
             </div>
           )}
@@ -1032,7 +1032,8 @@ export function Chat({
           <input
             ref={fileRef}
             type="file"
-            accept="image/*"
+            accept={FOTO_ACCEPT}
+            aria-label="Selecionar foto para anexar"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -1042,11 +1043,13 @@ export function Chat({
           />
           <button
             type="button"
-            onClick={() => fileRef.current?.click()}
-            title="Enviar foto"
-            className="w-10 h-10 flex items-center justify-center flex-shrink-0 text-[var(--libido-muted)] hover:text-[var(--libido-text)]"
+            onClick={() => { pickOnceRef.current = false; fileRef.current?.click(); }}
+            disabled={sendingPhoto}
+            title="Anexar foto"
+            aria-label="Anexar foto"
+            className="w-11 h-11 rounded-full border border-[var(--libido-accent)]/60 bg-[var(--libido-surface-2)] flex items-center justify-center flex-shrink-0 text-[var(--libido-accent)] hover:bg-[var(--libido-accent)] hover:text-black disabled:opacity-50 transition-colors"
           >
-            <Camera size={20} />
+            <Plus size={24} strokeWidth={2.5} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -1055,6 +1058,7 @@ export function Chat({
               fileRef.current?.click();
             }}
             title="Foto de visualização única (1x)"
+            aria-label="Anexar foto de visualização única"
             className="w-10 h-10 flex flex-col items-center justify-center flex-shrink-0 text-[var(--libido-muted)] hover:text-[var(--libido-text)]"
           >
             <Eye size={16} />
