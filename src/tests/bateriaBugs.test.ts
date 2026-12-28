@@ -7,7 +7,7 @@ vi.mock('../services/supabase', () => ({ supabase: {
 import { deveAvisarNovaMensagem } from '../services/alertasSonoros';
 import { isUserOnline, parseTimestampUtcMs } from '../utils/presenceText';
 import { estaOnline } from '../services/visibilidade';
-import { ordenarMensagens, contarNaoLidas, normalizarCreatedAtLeitura } from '../services/chat';
+import { ordenarMensagens, contarNaoLidas, normalizarCreatedAtLeitura, ordenarContatosChat } from '../services/chat';
 import { saudacaoPorHorario } from '../utils/saudacao';
 import { extrairBundleAtual, deveRecarregar } from '../services/atualizacaoApp';
 import { __definirOffsetRelogioParaTeste, agoraRealMs, clampFuturoMs, horaExibicaoMs, sincronizarRelogioServidor } from '../utils/relogio';
@@ -88,5 +88,28 @@ describe('bateria bugs', () => {
     expect(deveRecarregar('assets/index-Bnu-aa10.js', 'assets/index-Bnu-aa10.js', null)).toBe(false);
     expect(deveRecarregar('assets/index-velho.js', 'assets/index-Bnu-aa10.js', 'assets/index-Bnu-aa10.js')).toBe(false);
     expect(deveRecarregar(null, 'assets/index-Bnu-aa10.js', null)).toBe(false);
+  });
+  it('lista chat cronologica decrescente independente de nao lida, badge mantido', () => {
+    // Reteste 28/12: nao lida 15:05 acima da lida 15:48. lastMessageTime
+    // da 15:48 e o instante com clamp (leitura ~15:02); ordenar por ele
+    // fixava a nao lida no topo. Ordem e pelo instante original.
+    const t1505 = Date.UTC(2026, 11, 28, 18, 5);
+    const t1548 = Date.UTC(2026, 11, 28, 18, 48);
+    const contatos = [
+      { id: 'beijo', lastMessageTime: t1505, lastMessageOriginalTime: t1505, unread: 1 },
+      { id: 'dois', lastMessageTime: t1505 - 3 * 60000, lastMessageOriginalTime: t1548, unread: 0 },
+      { id: 'velha', lastMessageTime: t1505 - 3600000, lastMessageOriginalTime: t1505 - 3600000, unread: 5 },
+    ];
+    const ord = ordenarContatosChat(contatos);
+    expect(ord.map(c => c.id)).toEqual(['dois', 'beijo', 'velha']);
+    // Badge nao some nem muda com a ordenacao.
+    expect(ord.find(c => c.id === 'beijo')?.unread).toBe(1);
+    expect(ord.find(c => c.id === 'velha')?.unread).toBe(5);
+    // Nao lida mais recente continua no topo pelo horario, nao pelo badge.
+    const ord2 = ordenarContatosChat([
+      { id: 'lida', lastMessageTime: t1505, unread: 0 },
+      { id: 'naolida', lastMessageTime: t1548, unread: 2 },
+    ]);
+    expect(ord2.map(c => c.id)).toEqual(['naolida', 'lida']);
   });
 });
