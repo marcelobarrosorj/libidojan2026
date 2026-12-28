@@ -112,4 +112,28 @@ describe('bateria bugs', () => {
     ]);
     expect(ord2.map(c => c.id)).toEqual(['naolida', 'lida']);
   });
+  it('ordem lista: ontem 15:48 abaixo de hoje 15:05 e rotulo mostra o dia', () => {
+    // Falha apos e0f8ea9: lista exibia so HH:MM, entao conversa de ontem
+    // 15:48 abaixo da nao lida de hoje 15:05 parecia fora de ordem.
+    const agora = Date.UTC(2026, 11, 28, 18, 30); // 28/12 15:30 -03
+    const hoje1505 = Date.UTC(2026, 11, 28, 18, 5);
+    const ontem1548 = Date.UTC(2026, 11, 27, 18, 48);
+    const ord = ordenarContatosChat([
+      { id: 'dois', lastMessageTime: ontem1548, lastMessageOriginalTime: ontem1548, unread: 0 },
+      { id: 'beijo', lastMessageTime: hoje1505, lastMessageOriginalTime: hoje1505, unread: 1 },
+    ], agora);
+    expect(ord.map(c => c.id)).toEqual(['beijo', 'dois']);
+    expect(horaExibicaoMs(hoje1505, agora)).toBe('15:05');
+    expect(horaExibicaoMs(ontem1548, agora)).toBe('ontem 15:48');
+    expect(horaExibicaoMs(Date.UTC(2026, 11, 20, 18, 48), agora)).toBe('20/12 15:48');
+    // Carimbo futuro nao fixa acima de mensagem posterior a agora:
+    // chave clampada empata em agora e o desempate e estavel.
+    const futuro = agora + 18 * 60000;
+    const ord2 = ordenarContatosChat([
+      { id: 'futuro', lastMessageTime: agora, lastMessageOriginalTime: futuro, unread: 0 },
+      { id: 'agora', lastMessageTime: agora, lastMessageOriginalTime: agora, unread: 0 },
+    ], agora);
+    expect(ord2.map(c => c.id)).toEqual(['futuro', 'agora']);
+    expect(horaExibicaoMs(futuro, agora)).toBe('15:30');
+  });
 });
