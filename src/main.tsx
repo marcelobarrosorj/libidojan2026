@@ -7,6 +7,9 @@ import './index.css';
 import './services/locationTracker';
 import './services/alertasSonoros';
 import './services/push';
+import { iniciarVigiaAtualizacao } from './services/atualizacaoApp';
+
+iniciarVigiaAtualizacao();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
