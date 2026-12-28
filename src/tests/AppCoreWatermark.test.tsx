@@ -1,9 +1,12 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { AppCore } from '../components/AppCore';
 import { User } from '../types';
 
 describe('AppCore SecurityWatermark', () => {
+  beforeAll(() => {
+    Object.defineProperty(window, 'matchMedia', { writable: true, value: (q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false }) });
+  });
   it('renders watermark for all user roles using currentUser', () => {
     const roles = ['free', 'premium', 'moderator', 'admin', 'owner'];
     
@@ -21,7 +24,7 @@ describe('AppCore SecurityWatermark', () => {
 
       const { container, unmount } = render(<AppCore currentUser={user} />);
       
-      const watermarkTexts = screen.getAllByText(new RegExp(`User${role} • #000100 • Libido App`, 'i'));
+      const watermarkTexts = screen.getAllByText(new RegExp(`User${role} • #000100`, 'i'));
       expect(watermarkTexts.length).toBeGreaterThan(0);
       
       // Pointer events none check

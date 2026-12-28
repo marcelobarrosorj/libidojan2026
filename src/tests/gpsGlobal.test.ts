@@ -56,12 +56,12 @@ describe('escrita unica coords+endereco (bug cidade de ontem)', () => {
     const r = await persistirCapturaLocalizacao(captura, { geocodificar, rpc });
     expect(geocodificar).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc.mock.calls[0][0]).toMatchObject({
+    expect((rpc.mock.calls[0] as any)[0]).toMatchObject({
       p_lat: captura.lat, p_lon: captura.lon,
       p_city: 'Cidade Atual', p_neighborhood: 'Centro', p_state: 'RJ',
       p_atualizar_endereco: true,
     });
-    expect(rpc.mock.calls[0][1]).toBe(captura.capturedAt);
+    expect((rpc.mock.calls[0] as any)[1]).toBe(captura.capturedAt);
     expect(r.aceita).toBe(true);
     expect(r.endereco.city).toBe('Cidade Atual');
   });
@@ -82,7 +82,7 @@ describe('escrita unica coords+endereco (bug cidade de ontem)', () => {
     const rpc = vi.fn(async () => ({ data: true, error: null }));
     const r = await persistirCapturaLocalizacao(captura, { geocodificar: async () => null, rpc });
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc.mock.calls[0][0]).toMatchObject({ p_atualizar_endereco: false, p_city: null });
+    expect((rpc.mock.calls[0] as any)[0]).toMatchObject({ p_atualizar_endereco: false, p_city: null });
     expect(r.endereco).toBeNull();
   });
 
