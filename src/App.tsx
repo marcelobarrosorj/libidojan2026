@@ -53,7 +53,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
 
-  const [pinVerified, setPinVerified] = useState(false);
+  const [pinVerifiedFor, setPinVerifiedFor] = useState<string | null>(null);
   const [supabaseLoading, setSupabaseLoading] = useState(false);
 
   const [pendingEmailVerification, setPendingEmailVerification] = useState(false);
@@ -276,7 +276,7 @@ export default function App() {
       if (document.hidden) {
         if (!isSafeZone) {
           blurTimeoutRef.current = setTimeout(() => {
-            setPinVerified(false);
+            setPinVerifiedFor(null);
           }, 60000);
         }
       } else {
@@ -563,7 +563,7 @@ export default function App() {
 
   const logout = async () => {
     await signOutUser();
-    setPinVerified(false);
+    setPinVerifiedFor(null);
     setUser(null);
     setSupabaseUser(null);
     setPendingEmailVerification(false);
@@ -766,12 +766,12 @@ export default function App() {
       );
     }
 
-    if (!pinVerified) {
+    if (pinVerifiedFor !== (supabaseUser.id || '')) {
       return (
         <PinScreen
           userId={supabaseUser.id || ''}
           mode={supabaseUser.pin ? 'verify' : 'create'}
-          onSuccess={() => setPinVerified(true)}
+          onSuccess={() => setPinVerifiedFor(supabaseUser.id || '')}
         />
       );
     }

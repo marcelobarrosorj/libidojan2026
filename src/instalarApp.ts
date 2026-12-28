@@ -24,7 +24,7 @@ function tipoDispositivo(): Dispositivo {
 function jaInstalado(): boolean {
   try {
     if (localStorage.getItem(CHAVE_INSTALADO) === '1') return true;
-    if (window.matchMedia('(display-mode: standalone)').matches) return true;
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) return true;
     if ((window.navigator as any).standalone === true) return true;
   } catch (e) { console.error(e); }
   return false;
