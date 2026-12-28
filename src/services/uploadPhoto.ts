@@ -1,4 +1,5 @@
 import { sanitizarImagem } from './media';
+import { validarFoto } from '../utils/fotoUpload';
 import { supabase } from "./supabase";
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -22,6 +23,8 @@ export async function uploadPhoto(file: File, requestedUserId: string) {
     throw new Error("Não autorizado.");
   }
   
+  const erroFoto = validarFoto(file);
+  if (erroFoto) throw new Error(erroFoto);
   const userId = authUserId;
 
   console.log("🔥 INICIANDO UPLOAD NO STORAGE PARA O USER: ", userId);
