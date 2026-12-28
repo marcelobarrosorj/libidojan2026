@@ -55,9 +55,26 @@ export async function sincronizarRelogioServidor(
 export const clampFuturoMs = (ms: number, agora: number = agoraRealMs()): number =>
   Number.isFinite(ms) && ms > 0 ? Math.min(ms, agora) : agora;
 
-export const horaExibicaoMs = (ms: number, agora: number = agoraRealMs()): string =>
-  new Date(clampFuturoMs(ms, agora)).toLocaleTimeString('pt-BR', {
-    hour: '2-digit',
-    minute: '2-digit',
+const partesDataSP = (ms: number) => {
+  const partes = new Intl.DateTimeFormat('pt-BR', {
     timeZone: 'America/Sao_Paulo',
-  });
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(new Date(ms));
+  const v = (t: string) => partes.find((x) => x.type === t)?.value || '';
+  return { data: `${v('year')}-${v('month')}-${v('day')}`, diaMes: `${v('day')}/${v('month')}`, hora: `${v('hour')}:${v('minute')}` };
+};
+
+// Rotulo de horario do chat: so HH:MM escondia o dia e a lista parecia
+// fora de ordem (nao lida de hoje 15:05 acima de conversa de ontem
+// 15:48). Hoje = HH:MM; ontem = "ontem HH:MM"; antes = "DD/MM HH:MM".
+// Futuro continua clampado para agora (hoje) pela hora do servidor.
+export const horaExibicaoMs = (ms: number, agora: number = agoraRealMs()): string => {
+  const instante = clampFuturoMs(ms, agora);
+  const doInstante = partesDataSP(instante);
+  const deHoje = partesDataSP(agora);
+  if (doInstante.data === deHoje.data) return doInstante.hora;
+  const deOntem = partesDataSP(agora - 24 * 3600 * 1000);
+  if (doInstante.data === deOntem.data) return `ontem ${doInstante.hora}`;
+  return `${doInstante.diaMes} ${doInstante.hora}`;
+};
