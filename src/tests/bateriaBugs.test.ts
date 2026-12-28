@@ -7,7 +7,7 @@ vi.mock('../services/supabase', () => ({ supabase: {
 import { deveAvisarNovaMensagem } from '../services/alertasSonoros';
 import { isUserOnline, parseTimestampUtcMs } from '../utils/presenceText';
 import { estaOnline } from '../services/visibilidade';
-import { ordenarMensagens, contarNaoLidas } from '../services/chat';
+import { ordenarMensagens, contarNaoLidas, normalizarCreatedAtLeitura } from '../services/chat';
 import { saudacaoPorHorario } from '../utils/saudacao';
 
 describe('bateria bugs', () => {
@@ -41,5 +41,19 @@ describe('bateria bugs', () => {
     expect(saudacaoPorHorario(new Date(2026, 0, 1, 15))).toBe('Boa tarde');
     expect(saudacaoPorHorario(new Date(2026, 0, 1, 21))).toBe('Boa noite');
     expect(saudacaoPorHorario(new Date(2026, 0, 1, 2))).toBe('Boa noite');
+  });
+  it('residual: timestamp futuro nao exibe nem ordena alem de agora', () => {
+    const agora = Date.UTC(2026, 11, 28, 18, 18); // 15:18 -03
+    const futuro = agora + 30 * 60000; // 15:48 exibido no reteste
+    expect(normalizarCreatedAtLeitura(futuro, agora)).toBe(agora);
+    expect(normalizarCreatedAtLeitura(agora - 60000, agora)).toBe(agora - 60000);
+    const msgs = [
+      { id: 'f2', createdAt: futuro + 60000 },
+      { id: 'r', createdAt: agora - 60000 },
+      { id: 'f1', createdAt: futuro },
+    ];
+    const ord = ordenarMensagens(msgs as any, agora);
+    expect(ord.map(m => m.id)).toEqual(['r', 'f1', 'f2']);
+    expect(Math.max(...ord.map(m => m.createdAt))).toBe(agora);
   });
 });
