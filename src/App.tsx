@@ -65,6 +65,10 @@ export default function App() {
   const [aceitouAviso, setAceitouAviso] = useState(false);
 
   const blurTimeoutRef = useRef<any>(null);
+  const authUserIdRef = useRef<string | null>(null);
+  const profileLoadedRef = useRef(false);
+  useEffect(() => { authUserIdRef.current = user?.id || null; }, [user]);
+  useEffect(() => { profileLoadedRef.current = !!supabaseUser; }, [supabaseUser]);
   useEffect(() => { setShowPassword(false); }, [isLogin, showLanding, recoveryMode]);
 
   // Landing -> login/cadastro e estado interno: sem entrada no historico,
@@ -344,6 +348,12 @@ export default function App() {
         if (currentUser.emailVerified) {
           setUser(currentUser);
           setPendingEmailVerification(false);
+          // Reautenticacao do mesmo usuario (ex.: recuperacao de PIN) nao pode
+          // ligar o loading global: ele desmonta a tela atual e perde a etapa.
+          if (authUserIdRef.current === currentUser.id && profileLoadedRef.current) {
+            setLoading(false);
+            return;
+          }
           setSupabaseLoading(true);
 
           try {
