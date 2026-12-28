@@ -40,6 +40,8 @@ describe('recuperacao de PIN', () => {
     const onDone = vi.fn();
     render(<PinRecovery userId="user-1" onDone={onDone} onCancel={vi.fn()} />);
     await reautenticar();
+    expect((screen.getByPlaceholderText('Novo PIN') as HTMLInputElement).type).toBe('password');
+    expect((screen.getByPlaceholderText('Repita o PIN') as HTMLInputElement).type).toBe('password');
     fireEvent.change(screen.getByPlaceholderText('Novo PIN'), { target: { value: '1357' } });
     fireEvent.change(screen.getByPlaceholderText('Repita o PIN'), { target: { value: '1357' } });
     fireEvent.click(screen.getByRole('button', { name: /salvar novo pin/i }));
