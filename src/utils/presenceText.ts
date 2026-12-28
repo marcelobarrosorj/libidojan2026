@@ -1,3 +1,4 @@
+import { agoraRealMs } from './relogio';
 const JANELA_ONLINE_MS = 5 * 60 * 1000;
 
 export function parseTimestampUtcMs(raw: any): number | null {
@@ -29,7 +30,7 @@ export function isUserOnline(u: any, janelaMin = 5): boolean {
   if (!temFlagTrue) return false;
   const ms = extrairLastSeenMs(u);
   if (ms === null) return false;
-  const diff = Date.now() - ms;
+  const diff = agoraRealMs() - ms;
   return diff >= -60000 && diff <= janelaMin * 60 * 1000;
 }
 
