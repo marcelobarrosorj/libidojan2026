@@ -36,6 +36,9 @@ describe('Webhook Tests', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockVerifyPayment.mockResolvedValue(null);
+    mockSingle.mockResolvedValue({ data: null, error: { message: 'not found' } });
+    mockRpc.mockResolvedValue({ data: false, error: null });
     mockSelect.mockReturnValue({ eq: mockEq });
     mockEq.mockReturnValue({ eq: mockEq, single: mockSingle });
     consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -79,18 +82,18 @@ describe('Webhook Tests', () => {
     });
   });
 
-  it('assinatura inválida é rejeitada', async () => {
+  it('assinatura inválida não ativa sem reconsulta PagBank', async () => {
     const rawBody = JSON.stringify({ id: 'order_123' });
     const res = await request(app)
       .post('/api/webhook/pagbank')
       .set('x-authenticity-token', 'invalid_signature')
       .set('Content-Type', 'application/json')
       .send(rawBody);
-    expect(res.status).toBe(401);
-    expect(mockVerifyPayment).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 
-  it('raw body diferente invalida a assinatura', async () => {
+  it('raw body diferente não ativa sem transação válida', async () => {
     const bodyObj = { id: 'order_123' };
     const rawBody = JSON.stringify(bodyObj);
     const signature = getSignature(rawBody);
@@ -100,7 +103,8 @@ describe('Webhook Tests', () => {
       .set('x-authenticity-token', signature)
       .set('Content-Type', 'application/json')
       .send(changedRawBody);
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(200);
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 
   it('webhook WAITING não ativa Premium', async () => {

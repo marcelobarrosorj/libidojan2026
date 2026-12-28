@@ -310,19 +310,21 @@ describe('Payment API Tests', () => {
   });
 
   describe('POST /api/webhook/pagbank', () => {
-    it('1. Header missing', async () => {
+    it('1. Header missing não ativa', async () => {
       const res = await request(app).post('/api/webhook/pagbank').send({ id: 'ord-123' });
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(200);
+      expect(mockRpc).not.toHaveBeenCalled();
     });
 
-    it('2. Invalid signature', async () => {
+    it('2. Invalid signature não ativa', async () => {
       const payload = { id: 'ord-123' };
       const res = await request(app)
         .post('/api/webhook/pagbank')
         .set('Content-Type', 'application/json')
         .set('x-authenticity-token', 'invalid-signature')
         .send(payload);
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(200);
+      expect(mockRpc).not.toHaveBeenCalled();
     });
 
     it('3, 8 & 9. Valid signature -> PAID', async () => {
@@ -408,7 +410,7 @@ describe('Payment API Tests', () => {
       expect(mockRpc).not.toHaveBeenCalled();
     });
 
-    it('4. Re-formatted payload fails signature', async () => {
+    it('4. Re-formatted payload não ativa', async () => {
       const rawBodyOriginal = '{"id":"ord-123"}';
       const rawBodyReformatted = '{\n  "id": "ord-123"\n}';
       const signature = crypto.createHash('sha256').update(`mock-pagbank-token-${rawBodyOriginal}`).digest('hex');
@@ -417,7 +419,8 @@ describe('Payment API Tests', () => {
         .set('Content-Type', 'application/json')
         .set('x-authenticity-token', signature)
         .send(rawBodyReformatted);
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(200);
+      expect(mockRpc).not.toHaveBeenCalled();
     });
 
     it('5. Unknown order', async () => {
