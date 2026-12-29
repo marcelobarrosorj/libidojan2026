@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { supabase } from '../services/supabase';
+import { modoAppAtivo } from '../utils/modoApp';
 
 export default function ExcluirConta() {
   const [aberto, setAberto] = useState(false);
@@ -19,8 +20,9 @@ export default function ExcluirConta() {
         throw new Error('Exclusão falhou: ' + ((rDel as any).motivo || 'desconhecido'));
       }
       try { await supabase.auth.signOut(); } catch {}
+      const destino = modoAppAtivo() ? '/?app=1' : '/';
       try { localStorage.clear(); sessionStorage.clear(); } catch {}
-      window.location.replace('/');
+      window.location.replace(destino);
     } catch (e: any) {
       setErro(e?.message ?? 'Não foi possível excluir a conta agora.');
       setCarregando(false);

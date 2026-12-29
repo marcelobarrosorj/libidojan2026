@@ -1,5 +1,7 @@
 import { Search, Shield, LogOut, Moon, ChevronRight, Sun } from 'lucide-react';
 import { useState } from 'react';
+import ExcluirConta from './ExcluirConta';
+import { modoAppAtivo } from '../utils/modoApp';
 interface SettingsPageProps {
   onLogout?: () => void;
   currentUser?: any;
@@ -24,6 +26,21 @@ export function SettingsPage({ onLogout, currentUser, isPremium }: SettingsPageP
         <h1 className="text-xl font-black uppercase tracking-wider italic font-fraunces font-medium">Configurações</h1>
         <p className="text-[9px] text-[var(--libido-muted)] opacity-50 font-bold uppercase tracking-widest mt-0.5">Ajustes do Sistema</p>
       </div>
+      {currentUser && (
+        <div className="flex items-center gap-3 bg-[var(--libido-surface-2)]/60 border border-[var(--libido-border)] p-4 rounded-2xl">
+          {currentUser.photo_url ? (
+            <img src={currentUser.photo_url} alt="" className="w-11 h-11 rounded-full object-cover" />
+          ) : (
+            <div className="w-11 h-11 rounded-full bg-[var(--libido-accent)]/15 flex items-center justify-center text-[var(--libido-accent)] font-black">
+              {String(currentUser.nickname || 'M').slice(0, 1).toUpperCase()}
+            </div>
+          )}
+          <div className="min-w-0">
+            <p className="text-sm font-black truncate">{currentUser.nickname || 'Membro'}</p>
+            <p className="text-[10px] text-[var(--libido-muted)] opacity-70">Conta existente · mensagens e notificações</p>
+          </div>
+        </div>
+      )}
       <div className="space-y-2">
         <p className="text-[9px] font-black text-[var(--libido-muted)] opacity-50 uppercase tracking-widest px-1 mt-2">Privacidade</p>
         <div className="flex items-center justify-between bg-[var(--libido-surface-2)]/60 border border-[var(--libido-border)] p-4 rounded-2xl">

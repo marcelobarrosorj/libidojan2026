@@ -8,18 +8,24 @@ interface BottomNavProps {
   isAdmin?: boolean;
   isPremium?: boolean; // BARRA-UNICA
   onPremiumClick?: () => void; // BARRA-UNICA
+  modoApp?: boolean;
 }
 
-export function BottomNavGlobal({ activeTab, onTabChange, isAdmin, unreadChat = 0, isPremium, onPremiumClick }: BottomNavProps) {
+export function BottomNavGlobal({ activeTab, onTabChange, isAdmin, unreadChat = 0, isPremium, onPremiumClick, modoApp = false }: BottomNavProps) {
   const [showMenu, setShowMenu] = useState(false);
 
-  const mainTabs = [
-    { id: 'feed', label: 'Feed', icon: Rss },
-    { id: 'radar', label: 'Radar', icon: Radio },
-    { id: 'chat', label: 'Chat', icon: MessageCircle },
-    { id: 'profile', label: 'Perfil', icon: User },
-  ];
-  const extraTabs = [ // BARRA-UNICA: ALERTAS na barra
+  const mainTabs = modoApp
+    ? [
+        { id: 'chat', label: 'Conversas', icon: MessageCircle },
+        { id: 'settings', label: 'Conta', icon: Settings },
+      ]
+    : [
+        { id: 'feed', label: 'Feed', icon: Rss },
+        { id: 'radar', label: 'Radar', icon: Radio },
+        { id: 'chat', label: 'Chat', icon: MessageCircle },
+        { id: 'profile', label: 'Perfil', icon: User },
+      ];
+  const extraTabs = modoApp ? [] : [ // BARRA-UNICA: ALERTAS na barra
     { id: 'search', label: 'Busca', icon: Search, dot: false },
   ];
 
@@ -38,7 +44,7 @@ export function BottomNavGlobal({ activeTab, onTabChange, isAdmin, unreadChat = 
 
   return (
     <>
-      {showMenu && (
+      {!modoApp && showMenu && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
           <div
             className="absolute inset-0 bg-black/80 backdrop-blur-sm"
@@ -141,7 +147,7 @@ export function BottomNavGlobal({ activeTab, onTabChange, isAdmin, unreadChat = 
           </button>
         ))}
 
-        <button
+        {!modoApp && <button
           onClick={() => setShowMenu(true)}
           className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl transition-all ${
             showMenu
@@ -151,7 +157,7 @@ export function BottomNavGlobal({ activeTab, onTabChange, isAdmin, unreadChat = 
         >
           <Menu size={18} strokeWidth={1.5} />
           <span className="text-[8px] font-bold uppercase tracking-wider">Menu</span>
-        </button>
+        </button>}
         {extraTabs.map((tab) => (
           <button
             key={tab.id}

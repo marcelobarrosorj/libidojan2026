@@ -13,6 +13,7 @@ import { Invites } from "./Invites";
 import { SettingsPage } from "./SettingsPage";
 import { ViewProfile } from "./ViewProfile";
 import { User } from "../types";
+import { abaPermitidaModoApp, modoAppAtivo } from "../utils/modoApp";
 
 export const routes: Record<string, React.FC<any>> = {
   feed: Feed,
@@ -56,12 +57,14 @@ export function ContentRouter({
   currentUser,
 }: ContentRouterProps) {
 
-  const Component = routes[activeTab];
+  // Defesa em profundidade, além do guard de navegação do AppCore.
+  const abaEfetiva = modoAppAtivo() && !abaPermitidaModoApp(activeTab) ? 'chat' : activeTab;
+  const Component = routes[abaEfetiva];
 
   if (!Component) {
     return (
       <div className="text-[var(--libido-text)] p-4">
-        Not found: {activeTab}
+        Not found: {abaEfetiva}
       </div>
     );
   }

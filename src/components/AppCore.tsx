@@ -6,7 +6,7 @@ import { AppShell } from './AppShell';
 import { BottomNavGlobal } from './BottomNavGlobal';
 import { ContentRouter } from './ContentRouter';
 import { PixCheckout } from './PixCheckout';
-import { modoAppAtivo } from '../utils/modoApp';
+import { abaPermitidaModoApp, modoAppAtivo } from '../utils/modoApp';
 import { User } from '../types';
 import { SecurityWatermark } from './SecurityWatermark';
 import { checkUserPremium } from '../services/premium';
@@ -29,7 +29,8 @@ export function AppCore({
   showNav = true,
   currentUser,
 }: AppCoreProps) {
-  const [activeTab, setActiveTab] = useState('feed');
+  const modoApp = modoAppAtivo();
+  const [activeTab, setActiveTab] = useState(modoApp ? 'chat' : 'feed');
   const [navParams, setNavParams] = useState<Record<string, unknown> | null>(null);
   const [showPixModal, setShowPixModal] = useState(false);
   const [hasActiveSubscription, setHasActiveSubscription] = useState(false);
@@ -67,8 +68,9 @@ export function AppCore({
     userRole === 'moderator';
 
   useEffect(() => {
+    if (modoApp) return;
     try { iniciarInstalarApp(); } catch {}
-  }, []);
+  }, [modoApp]);
 
   useEffect(() => {
     let isMounted = true;
@@ -111,9 +113,10 @@ export function AppCore({
   }, [isOwner]);
 
   useEffect(() => {
-    if (!userId) return;
+    // Play/Lib App é mensageiro: não coleta localização nem pede GPS.
+    if (!userId || modoApp) return;
     return iniciarGpsGlobal(userId);
-  }, [userId]);
+  }, [userId, modoApp]);
 
   const [unreadChat, setUnreadChat] = useState(0);
   const activeTabRef = useRef(activeTab);
@@ -126,7 +129,7 @@ export function AppCore({
   // Apenas alinha photo_url/photos se faltar avatar, sem nunca republicar fotos antigas no feed
   const galeriaSyncFeitoRef = useRef<string>('');
   useEffect(() => {
-    if (!userId || !currentUser) return;
+    if (!userId || !currentUser || modoApp) return;
     const fotosValidas = extrairFotosValidas(currentUser);
     const assinatura = userId + '|' + fotosValidas.join(',');
     if (galeriaSyncFeitoRef.current === assinatura) return;
@@ -153,19 +156,22 @@ export function AppCore({
         console.error('PERFIL-FOTO-ALINHAMENTO erro:', eSync);
       }
     })();
-  }, [userId, currentUser]);
+  }, [userId, currentUser, modoApp]);
 
   const openPremiumCheckout = () => {
-    if (modoAppAtivo()) return;
+    if (modoApp) return;
     if (isOwner || isPremium || !premiumChecked) return;
     setShowPixModal(true);
   };
 
   const navigate = (tab: string, params?: any) => {
-    registrarTela(tab, params);
+    // Allowlist dura do mensageiro: callbacks internos/deep links para
+    // feed, radar, busca, perfil público etc. caem nas conversas.
+    const destino = modoApp && !abaPermitidaModoApp(tab) ? 'chat' : tab;
+    registrarTela(destino, destino === tab ? params : undefined);
     initNavHistory(navigate);
-    setActiveTab(tab);
-    setNavParams(params || null);
+    setActiveTab(destino);
+    setNavParams(destino === tab ? (params || null) : null);
   };
 
   return (
@@ -185,6 +191,7 @@ export function AppCore({
             unreadChat={unreadChat}
             isPremium={isPremium}
             onPremiumClick={openPremiumCheckout}
+            modoApp={modoApp}
           />
         </div>
       )}
@@ -202,7 +209,7 @@ export function AppCore({
       />
 
       <PixCheckout
-        isOpen={showPixModal && !isPremium && !isOwner && !modoAppAtivo()}
+        isOpen={showPixModal && !isPremium && !isOwner && !modoApp}
         onClose={() => setShowPixModal(false)}
         onUpgrade={() => {
           window.location.reload();
