@@ -53,7 +53,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
 
-  const [pinVerifiedFor, setPinVerifiedFor] = useState<string | null>(null);
+  const [pinVerified, setPinVerified] = useState(false);
   const [supabaseLoading, setSupabaseLoading] = useState(false);
 
   const [pendingEmailVerification, setPendingEmailVerification] = useState(false);
@@ -65,10 +65,6 @@ export default function App() {
   const [aceitouAviso, setAceitouAviso] = useState(false);
 
   const blurTimeoutRef = useRef<any>(null);
-  const authUserIdRef = useRef<string | null>(null);
-  const profileLoadedRef = useRef(false);
-  useEffect(() => { authUserIdRef.current = user?.id || null; }, [user]);
-  useEffect(() => { profileLoadedRef.current = !!supabaseUser; }, [supabaseUser]);
   useEffect(() => { setShowPassword(false); }, [isLogin, showLanding, recoveryMode]);
 
   // Landing -> login/cadastro e estado interno: sem entrada no historico,
@@ -279,7 +275,7 @@ export default function App() {
       if (document.hidden) {
         if (!isSafeZone) {
           blurTimeoutRef.current = setTimeout(() => {
-            setPinVerifiedFor(null);
+            setPinVerified(false);
           }, 60000);
         }
       } else {
@@ -351,12 +347,6 @@ export default function App() {
         if (currentUser.emailVerified) {
           setUser(currentUser);
           setPendingEmailVerification(false);
-          // Reautenticacao do mesmo usuario (ex.: recuperacao de PIN) nao pode
-          // ligar o loading global: ele desmonta a tela atual e perde a etapa.
-          if (authUserIdRef.current === currentUser.id && profileLoadedRef.current) {
-            setLoading(false);
-            return;
-          }
           setSupabaseLoading(true);
 
           try {
@@ -566,13 +556,24 @@ export default function App() {
   };
 
   const logout = async () => {
-    await signOutUser();
-    setPinVerifiedFor(null);
-    setUser(null);
-    setSupabaseUser(null);
-    setPendingEmailVerification(false);
-    setShowLanding(!modoApp);
-    setIsLogin(true);
+    try {
+      await signOutUser();
+    } finally {
+      // Limpa somente o estado local da sessao/PIN. Nenhum dado do servidor
+      // e apagado; no modo app volta ao login de membros, na web a landing.
+      setPinVerified(false);
+      setUser(null);
+      setSupabaseUser(null);
+      setPendingEmailVerification(false);
+      setPassword('');
+      setConfirmPassword('');
+      setRecoveryMode(null);
+      setError('');
+      setMsg('');
+      setShowPartners(false);
+      setShowLanding(!modoApp);
+      setIsLogin(true);
+    }
   };
 
   const handlePasswordRecoveryRequest = async (e: React.FormEvent) => {
@@ -783,12 +784,13 @@ export default function App() {
       );
     }
 
-    if (pinVerifiedFor !== (supabaseUser.id || '')) {
+    if (!pinVerified) {
       return (
         <PinScreen
           userId={supabaseUser.id || ''}
           mode={supabaseUser.pin ? 'verify' : 'create'}
-          onSuccess={() => setPinVerifiedFor(supabaseUser.id || '')}
+          onSuccess={() => setPinVerified(true)}
+          onLogout={logout}
         />
       );
     }
@@ -927,13 +929,6 @@ export default function App() {
           </div>
         ) : (
           <div className="flex flex-col mb-8">
-            {modoApp && (
-              <img
-                src="/icon-192.png"
-                alt="Lib App"
-                className="w-20 h-20 rounded-3xl mb-5 shadow-lg"
-              />
-            )}
             <div className="text-[var(--libido-accent)] text-[10px] font-bold tracking-[0.2em] uppercase mb-3">
               Acesso Reservado
             </div>
