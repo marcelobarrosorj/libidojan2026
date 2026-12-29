@@ -7,10 +7,14 @@ interface PinScreenProps {
   userId: string;
   mode: 'create' | 'verify';
   onSuccess: () => void;
+  onLogout?: () => Promise<void> | void;
 }
 
-export function PinScreen({ userId, mode, onSuccess }: PinScreenProps) {
+export function PinScreen({ userId, mode, onSuccess, onLogout }: PinScreenProps) {
   const [recuperar, setRecuperar] = useState(false);
+  const [confirmarSaida, setConfirmarSaida] = useState(false);
+  const [saindo, setSaindo] = useState(false);
+  void userId;
   const [step, setStep] = useState<'enter' | 'confirm'>('enter');
   const [pin, setPin] = useState(['', '', '', '']);
   const [confirmPin, setConfirmPin] = useState(['', '', '', '']);
@@ -99,13 +103,9 @@ export function PinScreen({ userId, mode, onSuccess }: PinScreenProps) {
 
   const savePin = async (pinCode: string) => {
     try {
-      const { data, error: dbError } = await (supabase as any).rpc('definir_pin', { p_pin: pinCode });
+      const { error: dbError } = await (supabase as any).rpc('definir_pin', { p_pin: pinCode });
 
       if (dbError) throw dbError;
-      if (!data || data.ok !== true) throw new Error(data?.erro || 'Nao foi possivel salvar o PIN.');
-      const { data: check, error: checkError } = await (supabase as any).rpc('verificar_pin', { p_pin: pinCode });
-      if (checkError) throw checkError;
-      if (!check || check.ok !== true) throw new Error('PIN salvo nao confirmou. Tente novamente.');
       onSuccess();
     } catch (err: any) {
       setError('Erro ao salvar PIN: ' + err.message);
@@ -136,6 +136,21 @@ export function PinScreen({ userId, mode, onSuccess }: PinScreenProps) {
     }
   };
 
+  const sairTrocarConta = async () => {
+    if (!onLogout || saindo) return;
+    setSaindo(true);
+    setError('');
+    setPin(['', '', '', '']);
+    setConfirmPin(['', '', '', '']);
+    try {
+      await onLogout();
+    } catch (err: any) {
+      setError('Não foi possível sair agora. Tente novamente.');
+      setConfirmarSaida(false);
+      setSaindo(false);
+    }
+  };
+
   const renderPinBoxes = (values: string[], refs: React.RefObject<HTMLInputElement | null>[], isConfirm: boolean) => (
     <div className="flex gap-4 justify-center">
       {values.map((digit, idx) => (
@@ -160,7 +175,7 @@ export function PinScreen({ userId, mode, onSuccess }: PinScreenProps) {
 
   const isCreateMode = mode === 'create';
   if (recuperar) {
-    return <PinRecovery userId={userId} onDone={() => { setRecuperar(false); onSuccess(); }} onCancel={() => setRecuperar(false)} />;
+    return <PinRecovery onDone={() => { setRecuperar(false); onSuccess(); }} onCancel={() => setRecuperar(false)} />;
   }
 
   const title = isCreateMode
@@ -201,6 +216,42 @@ export function PinScreen({ userId, mode, onSuccess }: PinScreenProps) {
           >
             Voltar e redefinir
           </button>
+        )}
+
+        {onLogout && !confirmarSaida && (
+          <button
+            type="button"
+            onClick={() => setConfirmarSaida(true)}
+            className="text-[10px] text-[var(--libido-muted)] opacity-50 hover:text-[var(--libido-text)] font-bold uppercase tracking-widest"
+          >
+            Sair / trocar de conta
+          </button>
+        )}
+
+        {onLogout && confirmarSaida && (
+          <div className="w-full rounded-2xl border border-[var(--libido-border)] bg-[var(--libido-surface-2)] p-4 text-center space-y-3">
+            <p className="text-xs text-[var(--libido-muted)] font-semibold leading-relaxed">
+              Sair desta conta neste aparelho? Seus dados continuam salvos e você poderá entrar com outra conta.
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                disabled={saindo}
+                onClick={() => setConfirmarSaida(false)}
+                className="flex-1 py-3 bg-white/5 border border-[var(--libido-border)] rounded-xl text-[9px] font-black text-[var(--libido-text)] uppercase tracking-widest disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={saindo}
+                onClick={sairTrocarConta}
+                className="flex-1 py-3 bg-[var(--libido-accent)] rounded-xl text-[9px] font-black text-black uppercase tracking-widest disabled:opacity-50"
+              >
+                {saindo ? 'Saindo…' : 'Sair'}
+              </button>
+            </div>
+          </div>
         )}
       </div>
     </div>
