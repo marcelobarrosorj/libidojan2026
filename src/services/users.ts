@@ -7,7 +7,7 @@ import { isUserOnline, parseTimestampUtcMs } from '../utils/presenceText';
 const onlineDeVerdade = (data: any): boolean => isUserOnline(data);
 
 export const usuarioTemFotoValida = (u: any): boolean => {
-  if (!u) return false;
+  if (!u || u.photo_moderation_pending === true) return false;
   const url = String(u.photo_url || u.avatar || '').trim();
   if (url !== '' && !url.includes('dicebear.com') && !url.includes('unsplash.com')) return true;
   if (Array.isArray(u.photos) && u.photos.some((f: any) => String(f || '').trim() !== '')) return true;
@@ -60,6 +60,9 @@ export const mapSupabaseToUser = (data: any): User => {
     following: data.following || 0,
     isOnline: onlineDeVerdade(data),
     is_online: onlineDeVerdade(data),
+    photo_moderation_pending: data.photo_moderation_pending === true,
+    photo_moderation_notice: data.photo_moderation_notice || null,
+    photo_moderation_at: data.photo_moderation_at || null,
     last_seen: ultimoAcesso,
     updated_at: ultimoAcesso,
     location: data.location || { x: 0, y: 0 },
@@ -177,8 +180,7 @@ export const getAllUsers = async (): Promise<User[]> => {
     return isDemoEnabled ? (demoProfiles as unknown as User[]) : [];
   }
   const perfis = (data || []).map(mapSupabaseToUser);
-  const comFoto = perfis.filter(usuarioTemFotoValida);
-  const realUsers = comFoto.length ? comFoto : perfis;
+  const realUsers = perfis.filter(usuarioTemFotoValida);
   if (!isDemoEnabled) return realUsers;
 
   const validDemos = (demoProfiles as unknown as User[]).filter((u) => isDemoId(u.id || ''));
@@ -186,6 +188,16 @@ export const getAllUsers = async (): Promise<User[]> => {
   realUsers.forEach((u) => { if (u.id) map.set(u.id, u); });
   validDemos.forEach((u) => { if (u.id && !map.has(u.id)) map.set(u.id, u); });
   return Array.from(map.values());
+};
+
+/** Lista completa para o painel admin, inclusive perfil sem foto/pendente. */
+export const getAllUsersAdmin = async (): Promise<User[]> => {
+  const { data, error } = await supabase.from('users').select('*');
+  if (error) {
+    console.error('Error fetching all users for admin:', error);
+    return [];
+  }
+  return (data || []).map(mapSupabaseToUser);
 };
 
 export const getActiveUsersOriginal = async (currentUserId: string): Promise<User[]> => {
@@ -199,8 +211,7 @@ export const getActiveUsersOriginal = async (currentUserId: string): Promise<Use
     return isDemoEnabled ? (demoProfiles as unknown as User[]) : [];
   }
   const perfis = (data || []).map(mapSupabaseToUser);
-  const comFoto = perfis.filter(usuarioTemFotoValida);
-  const realUsers = comFoto.length ? comFoto : perfis;
+  const realUsers = perfis.filter(usuarioTemFotoValida);
   if (!isDemoEnabled) return realUsers;
 
   const validDemos = (demoProfiles as unknown as User[]).filter((u) => isDemoId(u.id || ''));
@@ -256,8 +267,9 @@ export const getUsersByIds = async (userIds: string[]): Promise<User[]> => {
     return demoUsers;
   }
   const perfis = (data || []).map(mapSupabaseToUser);
-  const comFoto = perfis.filter(usuarioTemFotoValida);
-  const realUsers = comFoto.length ? comFoto : perfis;
+  // IDs explícitos são usados por chat/seguidores/visitantes: conversa
+  // existente continua mesmo se o perfil está oculto da descoberta.
+  const realUsers = perfis;
 
   const map = new Map<string, User>();
   realUsers.forEach((u) => { if (u.id) map.set(u.id, u); });

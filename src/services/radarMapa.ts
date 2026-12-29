@@ -97,7 +97,7 @@ export async function carregarRadarMapa(raioKm: number | null = null): Promise<P
     (perfisDiretos || []).forEach((u: any) => {
       const uid = String(u.user_id || u.id || '').trim();
       if (!uid || uid === meuId) return;
-      if (u.is_deleted === true || u.is_banned === true) return;
+      if (u.is_deleted === true || u.is_banned === true || u.photo_moderation_pending === true) return;
 
       const galeria =
         Array.isArray(u.photos) && u.photos.length > 0
@@ -106,6 +106,7 @@ export async function carregarRadarMapa(raioKm: number | null = null): Promise<P
           ? u.gallery
           : [];
       const foto = String(u.photo_url || galeria[0] || '').trim() || null;
+      if (!foto) return;
 
       const rawLat = u.lat != null ? u.lat : u.last_lat;
       const rawLon = u.lon != null ? u.lon : u.last_lng;
@@ -178,6 +179,7 @@ export async function carregarRadarMapa(raioKm: number | null = null): Promise<P
           }
           if (!existente.foto && r.photo_url) existente.foto = String(r.photo_url).trim();
         } else {
+          if (!String(r.photo_url || '').trim()) return;
           const fx = dist !== null ? faixaPorKm(dist) : { faixa: r.faixa || '', ordem: 50, anelM: 0 };
           mapa.set(uid, {
             peerId: uid,

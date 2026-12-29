@@ -28,7 +28,8 @@ export const getAdminLogs = async (): Promise<AdminLog[]> => {
     adminId: row.admin_id,
     action: row.action,
     targetId: row.target_id,
-    timestamp: row.created_at ? new Date(row.created_at).getTime() : Date.now()
+    timestamp: row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+    details: row.details || undefined
   }));
 };
 
@@ -55,4 +56,64 @@ export const createReport = async (report: Omit<Report, 'id' | 'timestamp' | 'st
     console.error('Error creating report:', error);
     throw error;
   }
+};
+
+export interface RemocaoFotoAdminResultado {
+  ok: boolean;
+  target_id: string;
+  remaining_photos: number;
+  photo_pending: boolean;
+  photo_url_sha256: string;
+  storage_path?: string | null;
+  notice: string;
+  storage_removed?: boolean;
+  storage_error?: string;
+}
+
+const caminhoStorageFoto = (photoUrl: string): string | null => {
+  const marcador = '/storage/v1/object/public/photos/';
+  const idx = photoUrl.indexOf(marcador);
+  if (idx === -1) return null;
+  try {
+    return decodeURIComponent(photoUrl.slice(idx + marcador.length).split('?')[0]);
+  } catch {
+    return photoUrl.slice(idx + marcador.length).split('?')[0];
+  }
+};
+
+/**
+ * Remove uma foto inadequada pela RPC transacional. O banco tira a foto do
+ * perfil/feed, registra auditoria com hash (sem guardar a imagem) e marca
+ * pendência se era a única. Depois tentamos apagar o objeto do Storage.
+ */
+export const removerFotoUsuarioAdmin = async (
+  targetId: string,
+  photoUrl: string,
+  reason = 'Foto inadequada'
+): Promise<RemocaoFotoAdminResultado> => {
+  const { data, error } = await supabase.rpc('admin_remover_foto_usuario', {
+    p_target_id: targetId,
+    p_photo_url: photoUrl,
+    p_reason: reason,
+  });
+  if (error) throw error;
+
+  const resultado = data as RemocaoFotoAdminResultado;
+  const storagePath = resultado.storage_path || caminhoStorageFoto(photoUrl);
+  if (!storagePath) return { ...resultado, storage_removed: false };
+
+  const { error: storageError } = await supabase.storage
+    .from('photos')
+    .remove([storagePath]);
+  return {
+    ...resultado,
+    storage_removed: !storageError,
+    storage_error: storageError?.message,
+  };
+};
+
+export const reconhecerAvisoModeracaoFoto = async (): Promise<boolean> => {
+  const { data, error } = await supabase.rpc('reconhecer_aviso_moderacao_foto');
+  if (error) throw error;
+  return data === true;
 };
