@@ -14,6 +14,7 @@ import { iniciarGpsGlobal } from '../services/gpsGlobal';
 import { iniciarNotificacoesGlobais } from '../services/notificacoesGlobais';
 import { iniciarInstalarApp } from '../instalarApp';
 import { AmigoOnlineToast } from './AmigoOnlineToast';
+import { reconhecerAvisoModeracaoFoto } from '../services/admin';
 
 interface AppCoreProps {
   userId?: string;
@@ -35,6 +36,7 @@ export function AppCore({
   const [showPixModal, setShowPixModal] = useState(false);
   const [hasActiveSubscription, setHasActiveSubscription] = useState(false);
   const [premiumChecked, setPremiumChecked] = useState(false);
+  const [avisoFotoOculto, setAvisoFotoOculto] = useState(false);
 
   const userPlan = String(currentUser?.plan || '').trim().toLowerCase();
   const userRole = String(currentUser?.role || '').trim().toLowerCase();
@@ -193,6 +195,34 @@ export function AppCore({
             onPremiumClick={openPremiumCheckout}
             modoApp={modoApp}
           />
+        </div>
+      )}
+
+      {currentUser?.photo_moderation_notice && !avisoFotoOculto && (
+        <div className="flex-none border-b border-amber-500/40 bg-amber-500/15 px-4 py-3 text-sm text-amber-100" role="alert">
+          <p className="font-bold">{currentUser.photo_moderation_notice}</p>
+          {currentUser.photo_moderation_pending && (
+            <p className="mt-1 text-xs opacity-90">Seu perfil está oculto do Radar, da busca e do feed. Suas conversas existentes continuam disponíveis.</p>
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {!modoApp && (
+              <button type="button" onClick={() => navigate('profile')} className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-black uppercase text-black">
+                Enviar nova foto
+              </button>
+            )}
+            {!currentUser.photo_moderation_pending && (
+              <button
+                type="button"
+                onClick={async () => {
+                  setAvisoFotoOculto(true);
+                  try { await reconhecerAvisoModeracaoFoto(); window.dispatchEvent(new Event('profileUpdated')); } catch { setAvisoFotoOculto(false); }
+                }}
+                className="rounded-lg border border-amber-300/50 px-3 py-1.5 text-xs font-black uppercase"
+              >
+                Entendi
+              </button>
+            )}
+          </div>
         </div>
       )}
 

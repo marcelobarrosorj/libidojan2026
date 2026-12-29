@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
 import { OwnerInvites } from './OwnerInvites';
-import { Shield, Trash2, Ban, RotateCcw } from 'lucide-react';
+import { Shield, Trash2, Ban, RotateCcw, ImageOff } from 'lucide-react';
 import { User, Report, AdminLog } from '../types';
 import { ProtectedImage } from './ProtectedImage';
-import { getAllUsers, updateUserProfile } from '../services/users';
-import { getReports, getAdminLogs, createAdminLog } from '../services/admin';
+import { getAllUsersAdmin, updateUserProfile } from '../services/users';
+import { getReports, getAdminLogs, createAdminLog, removerFotoUsuarioAdmin } from '../services/admin';
 
 interface AdminPanelProps {
   userId?: string;
@@ -16,6 +16,8 @@ export function AdminPanel({ userId, currentUser }: AdminPanelProps) {
   const [reports, setReports] = useState<Report[]>([]);
   const [adminLogs, setAdminLogs] = useState<AdminLog[]>([]);
   const [activeTab, setActiveTab] = useState<'users' | 'reports' | 'logs' | 'invites'>('users');
+  const [removendoFoto, setRemovendoFoto] = useState<string>('');
+  const [erroModeracao, setErroModeracao] = useState<string>('');
 
   const normPlan = String(currentUser?.plan || '').trim().toLowerCase();
   const normRole = String(currentUser?.role || '').trim().toLowerCase();
@@ -56,7 +58,7 @@ export function AdminPanel({ userId, currentUser }: AdminPanelProps) {
   }, [userId]);
 
   const fetchData = async () => {
-    const fetchedUsers = await getAllUsers();
+    const fetchedUsers = await getAllUsersAdmin();
     setUsers(fetchedUsers);
     const fetchedReports = await getReports();
     setReports(fetchedReports);
@@ -122,6 +124,49 @@ export function AdminPanel({ userId, currentUser }: AdminPanelProps) {
     setAdminLogs(newLogs);
   };
 
+  const handleRemovePhoto = async (user: User, photoUrl: string) => {
+    const targetUid = user.user_id || user.id;
+    if (!targetUid || removendoFoto) return;
+    const reason = window.prompt(
+      `Motivo da remoção da foto de ${user.nickname || user.name || 'usuário'}:`,
+      'Foto inadequada'
+    );
+    if (reason === null) return;
+    const restantes = (Array.isArray(user.photos) ? user.photos.filter(Boolean) : [])
+      .filter((foto) => foto !== photoUrl).length;
+    const aviso = restantes === 0
+      ? 'É a única foto: a galeria ficará vazia e o perfil oculto do Radar, busca e feed até enviar outra foto. O chat existente continua.'
+      : `Restarão ${restantes} foto(s) na galeria.`;
+    if (!window.confirm(`Excluir esta foto inadequada?\n\n${aviso}\n\nO usuário será avisado de que a reincidência poderá causar suspensão ou banimento.`)) return;
+
+    setRemovendoFoto(`${targetUid}:${photoUrl}`);
+    setErroModeracao('');
+    try {
+      const resultado = await removerFotoUsuarioAdmin(targetUid, photoUrl, reason.trim() || 'Foto inadequada');
+      setUsers(prev => prev.map(u => {
+        if ((u.user_id || u.id) !== targetUid) return u;
+        const photos = (Array.isArray(u.photos) ? u.photos.filter(Boolean) : []).filter(foto => foto !== photoUrl);
+        return {
+          ...u,
+          photos,
+          gallery: photos,
+          photo_url: resultado.photo_pending ? '' : (photos[0] || ''),
+          photo_moderation_pending: resultado.photo_pending,
+          photo_moderation_notice: resultado.notice,
+          photo_moderation_at: new Date().toISOString(),
+        };
+      }));
+      setAdminLogs(await getAdminLogs());
+      if (resultado.storage_error) {
+        setErroModeracao('Foto removida do perfil e do feed, mas o arquivo do Storage não foi apagado. Verifique a permissão do bucket photos.');
+      }
+    } catch (e: any) {
+      setErroModeracao(e?.message || 'Não foi possível remover a foto.');
+    } finally {
+      setRemovendoFoto('');
+    }
+  };
+
   return (
     <div className="flex flex-col flex-1 bg-[var(--libido-bg)] text-[var(--libido-text)] overflow-y-auto pb-[40px] no-scrollbar">
       <div className="px-4 py-6 border-b border-[var(--libido-border)]">
@@ -141,6 +186,8 @@ export function AdminPanel({ userId, currentUser }: AdminPanelProps) {
         )}
       </div>
 
+      {erroModeracao && <div className="mx-4 mb-3 rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-300">{erroModeracao}</div>}
+
       {activeTab === 'invites' && canManageInvites && (
         <div className="px-4 space-y-3">
           <OwnerInvites currentUser={currentUser} />
@@ -159,11 +206,41 @@ export function AdminPanel({ userId, currentUser }: AdminPanelProps) {
                     <h3 className="font-bold text-[var(--libido-text)] truncate flex items-center gap-2">
                       {u.nickname || u.name || 'User'}
                       {(u.plan === 'admin' || u.plan === 'owner' || u.plan === 'moderator') && <span className="bg-gradient-to-r from-[var(--libido-accent)] to-[var(--libido-accent-hover)] text-[var(--libido-text)] text-[10px] font-black px-1.5 py-0.5 rounded">{u.plan.toUpperCase()}</span>}
+                      {u.photo_moderation_pending && <span className="bg-amber-500 text-black text-[10px] font-black px-1.5 py-0.5 rounded">FOTO PENDENTE</span>}
                       {u.isBanned && <span className="bg-orange-500 text-[var(--libido-text)] text-[10px] font-black px-1.5 py-0.5 rounded">BANNED</span>}
                     </h3>
                     <p className="text-[var(--libido-muted)] text-xs truncate">Nº: {u.userNumber || '---'} | @{u.username || u.nickname}</p>
                   </div>
                 </div>
+
+                {canManageInvites && (() => {
+                  const fotos = Array.from(new Set([
+                    ...(Array.isArray(u.photos) ? u.photos.filter(Boolean) : []),
+                    ...(u.photo_url ? [u.photo_url] : []),
+                  ]));
+                  if (!fotos.length) return <p className="text-xs text-[var(--libido-muted)]">Galeria vazia{u.photo_moderation_pending ? ' — aguardando nova foto' : ''}.</p>;
+                  return (
+                    <div>
+                      <p className="mb-2 text-[10px] font-black uppercase tracking-widest text-[var(--libido-muted)]">Moderação de fotos ({fotos.length})</p>
+                      <div className="grid grid-cols-3 gap-2">
+                        {fotos.map((foto) => (
+                          <div key={foto} className="overflow-hidden rounded-xl border border-[var(--libido-border)] bg-black/30">
+                            <ProtectedImage currentUser={currentUser} src={foto} className="aspect-square w-full" />
+                            <button
+                              type="button"
+                              disabled={Boolean(removendoFoto)}
+                              onClick={() => void handleRemovePhoto(u, foto)}
+                              className="flex w-full items-center justify-center gap-1 bg-red-500/15 px-2 py-2 text-[10px] font-black uppercase text-red-400 disabled:opacity-50"
+                            >
+                              <ImageOff className="h-3.5 w-3.5" />
+                              {removendoFoto === `${id}:${foto}` ? 'Removendo…' : 'Excluir foto'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {((currentUser?.plan === 'owner') || (currentUser?.plan === 'admin' && u.plan !== 'owner' && u.plan !== 'admin') || (currentUser?.plan === 'moderator' && u.plan !== 'owner' && u.plan !== 'admin' && u.plan !== 'moderator')) && (
                   <div className="flex gap-2">
@@ -214,7 +291,7 @@ export function AdminPanel({ userId, currentUser }: AdminPanelProps) {
             <div key={l.id} className="bg-[var(--libido-surface)] px-3 py-2 rounded-lg flex items-center justify-between">
               <div>
                 <span className="font-bold text-[var(--libido-text)] text-xs">{l.action}</span>
-                <p className="text-[var(--libido-muted)] text-[10px]">Alvo: {l.targetId}</p>
+                <p className="text-[var(--libido-muted)] text-[10px]">Alvo: {l.targetId}{l.details?.reason ? ` · ${String(l.details.reason)}` : ''}{l.details?.photo_pending ? ' · foto pendente' : ''}</p>
               </div>
               <span className="text-[var(--libido-muted)] text-[10px]">{new Date(l.timestamp).toLocaleTimeString()}</span>
             </div>

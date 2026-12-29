@@ -36,7 +36,7 @@ export function SearchScreen(props: any) {
       if (error) setErroCarregarPerfis(String((error as any).message || error));
       else setErroCarregarPerfis('');
       if (data) {
-        const limpos = data.map((raw: any) => {
+        const limpos = data.filter((raw: any) => raw.photo_moderation_pending !== true && Boolean(String(raw.photo_url || (Array.isArray(raw.photos) ? raw.photos[0] : '') || '').trim())).map((raw: any) => {
           const s = sanitizarPerfil(raw);
           return {
             ...raw,
