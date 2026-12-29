@@ -927,6 +927,13 @@ export default function App() {
           </div>
         ) : (
           <div className="flex flex-col mb-8">
+            {modoApp && (
+              <img
+                src="/icon-192.png"
+                alt="Lib App"
+                className="w-20 h-20 rounded-3xl mb-5 shadow-lg"
+              />
+            )}
             <div className="text-[var(--libido-accent)] text-[10px] font-bold tracking-[0.2em] uppercase mb-3">
               Acesso Reservado
             </div>
