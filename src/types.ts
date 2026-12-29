@@ -77,6 +77,9 @@ export interface User {
   is_banned?: boolean;
   is_deleted?: boolean;
   is_online?: boolean;
+  photo_moderation_pending?: boolean;
+  photo_moderation_notice?: string | null;
+  photo_moderation_at?: string | null;
   createdAt?: number;
 }
 
@@ -113,4 +116,5 @@ export interface AdminLog {
   action: string;
   targetId: string;
   timestamp: number;
+  details?: Record<string, unknown>;
 }
