@@ -6,7 +6,7 @@ import {
   Send,
   Check,
   CheckCheck,
-  Plus,
+  Camera,
   Eye,
   EyeOff,
   MoreVertical,
@@ -14,6 +14,9 @@ import {
   X,
   User as UserIcon,
   Reply,
+  Flag,
+  Ban,
+  ShieldOff,
 } from "lucide-react";
 import { User, Message } from "../types";
 import { ProtectedImage } from "./ProtectedImage";
@@ -24,7 +27,6 @@ import {
   invalidarOcultas,
   markMessagesAsDelivered,
   markMessagesAsRead,
-  ordenarContatosChat,
 } from "../services/chat";
 import { getUsersByIds } from "../services/users";
 import MidiaUnica from "./MidiaUnica";
@@ -42,16 +44,8 @@ import { supabase } from "../services/supabase";
 import { dedupeMensagens } from "../utils/dedupe";
 import { isUserOnline, formatarTempoOffline } from "../utils/presenceText";
 import { montarComCitacao, parseCitacao, textoSemCitacao } from "../utils/citacao";
-import { uploadPhoto } from "../services/uploadPhoto";
-import { FOTO_ACCEPT, validarFoto } from "../utils/fotoUpload";
-import { clampFuturoMs, horaExibicaoMs, sincronizarRelogioServidor } from "../utils/relogio";
-
-
-// Timestamp futuro nunca exibe hora futura — clamp contra a hora do
-// SERVIDOR (relogio.ts), nao Date.now() do aparelho: aparelho adiantado
-// exibia 15:48 as 15:18 reais mesmo com clamp local.
-const horaExibicao = (ms: number) => horaExibicaoMs(Number(ms) || 0);
-const instanteLeitura = (m: any) => clampFuturoMs(Number(m?.createdAt) || 0);
+import { createReport } from "../services/admin";
+import { modoAppAtivo } from "../utils/modoApp";
 
 interface ChatProps {
   user?: User;
@@ -73,7 +67,6 @@ interface ChatContact {
   online: boolean;
   lastSeen?: string | null;
   lastMessageTime: number;
-  lastMessageOriginalTime?: number;
   rawUser?: any;
 }
 
@@ -171,6 +164,12 @@ export function Chat({
   const [midiaAberta, setMidiaAberta] = useState<string | null>(null);
   const [menuMsg, setMenuMsg] = useState<ChatMessage | null>(null);
   const [menuConversaAberto, setMenuConversaAberto] = useState(false);
+  const [contatoBloqueado, setContatoBloqueado] = useState(false);
+  const [bloqueioBusy, setBloqueioBusy] = useState(false);
+  const [denunciaAberta, setDenunciaAberta] = useState(false);
+  const [motivoDenuncia, setMotivoDenuncia] = useState("");
+  const [denunciaBusy, setDenunciaBusy] = useState(false);
+  const modoApp = modoAppAtivo();
   const [avatarZoomUrl, setAvatarZoomUrl] = useState<string | null>(null);
   const [citando, setCitando] = useState<ChatMessage | null>(null);
   const [arrasto, setArrasto] = useState<{ id: string; dx: number } | null>(null);
@@ -190,6 +189,26 @@ export function Chat({
     const t = setInterval(recarregarConversas, 60000);
     return () => clearInterval(t);
   }, [recarregarConversas]);
+
+  useEffect(() => {
+    let vivo = true;
+    if (!userId || !activeChat || activeChat === userId || isDemoId(activeChat)) {
+      setContatoBloqueado(false);
+      return;
+    }
+    void (async () => {
+      try {
+        const { data } = await supabase
+          .from("blocks")
+          .select("id")
+          .eq("blocker_id", userId)
+          .eq("blocked_id", activeChat)
+          .maybeSingle();
+        if (vivo) setContatoBloqueado(!!data);
+      } catch { /* estado de bloqueio é recarregado ao reabrir a conversa */ }
+    })();
+    return () => { vivo = false; };
+  }, [userId, activeChat]);
 
   const handleConfirmarApagarMsg = async (modo: "mim" | "todos") => {
     const alvo = menuMsg;
@@ -237,6 +256,83 @@ export function Chat({
     }
   };
 
+  const alternarBloqueioConversa = async () => {
+    if (!userId || !activeChat || activeChat === userId || bloqueioBusy) return;
+    if (isDemoId(activeChat)) {
+      alert("Não aplicável para conversa de demonstração.");
+      return;
+    }
+    const nome = activeChatContact?.name || "este usuário";
+    const confirmar = contatoBloqueado
+      ? window.confirm(`Desbloquear ${nome}? Vocês poderão trocar mensagens novamente.`)
+      : window.confirm(`Bloquear ${nome}? Vocês deixarão de se seguir e não poderão trocar mensagens.`);
+    if (!confirmar) return;
+    setMenuConversaAberto(false);
+    setBloqueioBusy(true);
+    try {
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc("alternar_bloqueio", {
+        p_target_id: activeChat,
+      });
+      let bloqueado: boolean;
+      if (!rpcErr && rpcRes && typeof rpcRes === "object") {
+        const r = rpcRes as any;
+        if (r.ok === false) throw new Error(r.erro || "Não foi possível completar a ação.");
+        bloqueado = !!r.blocked;
+      } else if (contatoBloqueado) {
+        const { error } = await supabase.from("blocks").delete().eq("blocker_id", userId).eq("blocked_id", activeChat);
+        if (error) throw error;
+        bloqueado = false;
+      } else {
+        const { error } = await supabase.from("blocks").insert({ blocker_id: userId, blocked_id: activeChat });
+        if (error) throw error;
+        bloqueado = true;
+      }
+      setContatoBloqueado(bloqueado);
+      if (bloqueado) {
+        setCitando(null);
+        setMessageInput("");
+        alert("Usuário bloqueado. O envio de mensagens nesta conversa foi desativado.");
+      } else {
+        alert("Usuário desbloqueado.");
+      }
+      void recarregarConversas();
+    } catch (err: any) {
+      console.error("[chat] alternar_bloqueio", err);
+      alert("Erro ao bloquear/desbloquear: " + (err?.message || "tente novamente"));
+    } finally {
+      setBloqueioBusy(false);
+    }
+  };
+
+  const enviarDenunciaConversa = async () => {
+    if (!userId || !activeChat || activeChat === userId || denunciaBusy) return;
+    if (isDemoId(activeChat)) {
+      alert("Denúncias estão desabilitadas para conversas de demonstração.");
+      setDenunciaAberta(false);
+      return;
+    }
+    if (!motivoDenuncia.trim()) {
+      alert("Descreva o motivo da denúncia.");
+      return;
+    }
+    setDenunciaBusy(true);
+    try {
+      await createReport({
+        reporterId: userId,
+        targetUserId: activeChat,
+        reason: "[Chat] " + motivoDenuncia.trim(),
+      });
+      setDenunciaAberta(false);
+      setMotivoDenuncia("");
+      alert("Denúncia enviada. Nossa equipe vai analisar.");
+    } catch (err) {
+      console.error("[chat] createReport", err);
+      alert("Erro ao enviar denúncia. Tente novamente.");
+    } finally {
+      setDenunciaBusy(false);
+    }
+  };
+
   const [fontSize, setFontSize] = useState(() =>
     Number(localStorage.getItem("libido_chat_font") || 15)
   );
@@ -267,6 +363,7 @@ export function Chat({
     setCitando(null);
     setMenuMsg(null);
     setMenuConversaAberto(false);
+    setDenunciaAberta(false);
     setAvatarZoomUrl(null);
     setActiveChat(null);
   };
@@ -319,7 +416,7 @@ export function Chat({
     if (!userId) return;
     const unsubscribe = listenAllUserMessages(userId, async (messages) => {
       const assinatura = (messages || [])
-        .map((m: any) => String(m.id) + ":" + (m.status || "") + ":" + (m.apagada_para_todos ? 1 : 0) + ":" + (m.createdAt || 0))
+        .map((m: any) => String(m.id) + ":" + (m.status || "") + ":" + (m.apagada_para_todos ? 1 : 0))
         .join("|");
       if (assinatura !== assinaturaMsgs.current) {
         assinaturaMsgs.current = assinatura;
@@ -327,7 +424,7 @@ export function Chat({
       }
       const recebidas = messages.filter((m) => m.to === userId);
       if (recebidas.length > 0) {
-        const maxT = Math.max(...recebidas.map((m) => clampFuturoMs(m.createdAt)));
+        const maxT = Math.max(...recebidas.map((m) => m.createdAt));
         if (lastReceivedAt.current > 0 && maxT > lastReceivedAt.current) playMessageSound();
         lastReceivedAt.current = maxT;
       }
@@ -401,10 +498,6 @@ export function Chat({
   })();
 
   useEffect(() => {
-    void sincronizarRelogioServidor();
-  }, []);
-
-  useEffect(() => {
     if (!userId) return;
     markMessagesAsDelivered(userId);
     const t = setInterval(() => markMessagesAsDelivered(userId), 30000);
@@ -431,18 +524,13 @@ export function Chat({
     markMessagesAsRead(userId, activeChat);
   }, [userId, activeChat, allMessages]);
 
-  let contacts: ChatContact[] = otherUsers
+  const contacts: ChatContact[] = otherUsers
     .map((u) => {
       const id = u.user_id || u.id || "";
       const userMsgs = allMessages.filter(
         (m) => (m.from === id && m.to === userId) || (m.to === id && m.from === userId)
       );
-      const lastMsg = userMsgs.length > 0
-        ? [...userMsgs].sort((a, b) =>
-            instanteLeitura(a) - instanteLeitura(b)
-            || Number((a as any).createdAtOriginal ?? a.createdAt) - Number((b as any).createdAtOriginal ?? b.createdAt)
-            || String(a.id).localeCompare(String(b.id)))[userMsgs.length - 1]
-        : null;
+      const lastMsg = userMsgs.length > 0 ? userMsgs[userMsgs.length - 1] : null;
       return {
         id,
         name: u.nickname || u.name || "User",
@@ -452,21 +540,22 @@ export function Chat({
           (u as any)?.photos?.[0] ||
           "https://api.dicebear.com/7.x/avataaars/svg?seed=fallback",
         lastMessage: lastMsg ? previewFor(lastMsg.text, lastMsg.from, userId) : "Iniciar conversa",
-        time: lastMsg ? horaExibicao(lastMsg.createdAt) : "",
+        time: lastMsg
+          ? new Date(lastMsg.createdAt).toLocaleTimeString("pt-BR", {
+              hour: "2-digit",
+              minute: "2-digit",
+            })
+          : "",
         unread: userMsgs.filter((m) => m.to === userId && m.status !== "read").length,
         online: isUserOnline(u),
         lastSeen: (u as any)?.last_seen || (u as any)?.updated_at || null,
-        lastMessageTime: lastMsg ? instanteLeitura(lastMsg) : 0,
-        lastMessageOriginalTime: lastMsg
-          ? Number((lastMsg as any).createdAtOriginal ?? lastMsg.createdAt) || 0
-          : 0,
+        lastMessageTime: lastMsg ? lastMsg.createdAt : 0,
         rawUser: u,
       };
     })
     .filter((c) => c.lastMessageTime > 0 || searchQuery.trim() !== "");
 
-  // Cronologica decrescente, independente de nao lidas (badge mantido).
-  contacts = ordenarContatosChat(contacts);
+  contacts.sort((a, b) => b.lastMessageTime - a.lastMessageTime);
 
   const filteredContacts = contacts.filter((c) =>
     c.name.toLowerCase().includes(searchQuery.toLowerCase())
@@ -525,7 +614,10 @@ export function Chat({
       to: m.to,
       createdAt: m.createdAt,
       text: m.text,
-      time: horaExibicao(m.createdAt),
+      time: new Date(m.createdAt).toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
       fromMe: m.from === userId,
       viewed: !!(m as any).viewedAt,
       status: (m.status as any) || "sent",
@@ -600,6 +692,7 @@ export function Chat({
   };
 
   const handleSend = async () => {
+    if (contatoBloqueado) { alert("Usuário bloqueado. Desbloqueie para enviar mensagens."); return; }
     if (!messageInput.trim() || !activeChat || !userId) return;
     if (!verificarAcessoEnvio()) return;
     const nomeCitado = citando
@@ -628,21 +721,24 @@ export function Chat({
   };
 
   const handlePhoto = async (file: File) => {
+    if (contatoBloqueado) { alert("Usuário bloqueado. Desbloqueie para enviar mensagens."); return; }
     if (!userId || !activeChat) return;
     if (isDemoId(activeChat)) return;
     if (!verificarAcessoEnvio()) return;
     const once = pickOnceRef.current;
     pickOnceRef.current = false;
-    const erroFoto = validarFoto(file);
-    if (erroFoto) { alert(erroFoto); return; }
     setSendingPhoto(true);
     try {
-      // uploadPhoto sanitiza EXIF/GPS e confere a sessao antes de subir.
-      const publicUrl = await uploadPhoto(file, userId);
+      const path = `${userId}/chat-${Date.now()}-${file.name}`;
+      const { error } = await supabase.storage
+        .from("photos")
+        .upload(path, file, { contentType: file.type });
+      if (error) throw error;
+      const { data } = supabase.storage.from("photos").getPublicUrl(path);
       await sendMessage({
         from: userId,
         to: activeChat,
-        text: (once ? "[FOTO1X]" : "[FOTO]") + publicUrl,
+        text: (once ? "[FOTO1X]" : "[FOTO]") + data.publicUrl,
         createdAt: Date.now(),
       });
     } catch (e: any) {
@@ -782,7 +878,7 @@ export function Chat({
           {/* Nome e status clicaveis para abrir perfil */}
           <button
             type="button"
-            onClick={abrirPerfilContato}
+            onClick={() => (modoApp ? setMenuConversaAberto(true) : abrirPerfilContato())}
             className="flex-1 min-w-0 text-left"
           >
             <h3 className="text-sm font-bold text-[var(--libido-text)] truncate">
@@ -820,6 +916,16 @@ export function Chat({
             <MoreVertical size={17} />
           </button>
         </div>
+
+        {contatoBloqueado && (
+          <div className="flex-none flex items-center gap-3 px-4 py-2.5 bg-red-500/10 border-b border-red-500/25 text-[12px] text-red-200">
+            <Ban size={15} className="shrink-0 text-red-300" />
+            <span className="flex-1">Você bloqueou este usuário. O envio de mensagens está desativado.</span>
+            <button type="button" onClick={alternarBloqueioConversa} disabled={bloqueioBusy} className="font-bold text-red-100 underline underline-offset-2 disabled:opacity-50">
+              Desbloquear
+            </button>
+          </div>
+        )}
 
         {/* AREA DE MENSAGENS */}
         <div
@@ -1009,7 +1115,7 @@ export function Chat({
           )}
 
           {sendingPhoto && (
-            <div role="status" aria-live="polite" className="text-center text-[12px] text-[var(--libido-muted)] opacity-70 font-bold">
+            <div className="text-center text-[12px] text-[var(--libido-muted)] opacity-70 font-bold">
               Enviando foto...
             </div>
           )}
@@ -1041,8 +1147,7 @@ export function Chat({
           <input
             ref={fileRef}
             type="file"
-            accept={FOTO_ACCEPT}
-            aria-label="Selecionar foto para anexar"
+            accept="image/*"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -1052,23 +1157,22 @@ export function Chat({
           />
           <button
             type="button"
-            onClick={() => { pickOnceRef.current = false; fileRef.current?.click(); }}
-            disabled={sendingPhoto}
-            title="Anexar foto"
-            aria-label="Anexar foto"
-            className="w-11 h-11 rounded-full border border-[var(--libido-accent)]/60 bg-[var(--libido-surface-2)] flex items-center justify-center flex-shrink-0 text-[var(--libido-accent)] hover:bg-[var(--libido-accent)] hover:text-black disabled:opacity-50 transition-colors"
+            disabled={contatoBloqueado}
+            onClick={() => fileRef.current?.click()}
+            title="Enviar foto"
+            className="w-10 h-10 flex items-center justify-center flex-shrink-0 text-[var(--libido-muted)] hover:text-[var(--libido-text)] disabled:opacity-40"
           >
-            <Plus size={24} strokeWidth={2.5} aria-hidden="true" />
+            <Camera size={20} />
           </button>
           <button
             type="button"
+            disabled={contatoBloqueado}
             onClick={() => {
               pickOnceRef.current = true;
               fileRef.current?.click();
             }}
             title="Foto de visualização única (1x)"
-            aria-label="Anexar foto de visualização única"
-            className="w-10 h-10 flex flex-col items-center justify-center flex-shrink-0 text-[var(--libido-muted)] hover:text-[var(--libido-text)]"
+            className="w-10 h-10 flex flex-col items-center justify-center flex-shrink-0 text-[var(--libido-muted)] hover:text-[var(--libido-text)] disabled:opacity-40"
           >
             <Eye size={16} />
             <span className="text-[7px] font-black leading-none mt-0.5">1x</span>
@@ -1076,17 +1180,20 @@ export function Chat({
           <div className="flex-1 flex items-center bg-[var(--libido-surface-2)] border border-[var(--libido-border)] rounded-3xl px-4 py-2.5 gap-2 min-w-0">
             <input
               type="text"
+              disabled={contatoBloqueado}
               value={messageInput}
               onChange={(e) => handleInputChange(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleSend()}
-              placeholder="Mensagem"
+              placeholder={contatoBloqueado ? "Usuário bloqueado" : "Mensagem"}
               className="flex-1 bg-transparent text-[16px] text-[var(--libido-text)] focus:outline-none placeholder:text-[var(--libido-text)]/20 min-w-0"
             />
           </div>
           <button
             type="button"
+            disabled={contatoBloqueado}
+            aria-label="Enviar mensagem"
             onClick={handleSend}
-            className="w-11 h-11 bg-[var(--libido-accent)] rounded-full flex items-center justify-center flex-shrink-0 text-black hover:opacity-90 shadow-lg"
+            className="w-11 h-11 bg-[var(--libido-accent)] rounded-full flex items-center justify-center flex-shrink-0 text-black hover:opacity-90 shadow-lg disabled:opacity-40"
           >
             <Send size={16} />
           </button>
@@ -1194,16 +1301,39 @@ export function Chat({
                   <X size={18} />
                 </button>
               </div>
+              {!modoApp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuConversaAberto(false);
+                    abrirPerfilContato();
+                  }}
+                  className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] text-left text-[13px] font-semibold"
+                >
+                  <UserIcon size={16} className="text-[var(--libido-accent)]" />
+                  Ver perfil completo
+                </button>
+              )}
               <button
                 type="button"
+                disabled={isDemoId(activeChat)}
                 onClick={() => {
                   setMenuConversaAberto(false);
-                  abrirPerfilContato();
+                  setDenunciaAberta(true);
                 }}
-                className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] text-left text-[13px] font-semibold"
+                className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] text-left text-[13px] font-semibold disabled:opacity-40"
               >
-                <UserIcon size={16} className="text-[var(--libido-accent)]" />
-                Ver perfil completo
+                <Flag size={16} className="text-amber-300" />
+                Denunciar usuário
+              </button>
+              <button
+                type="button"
+                disabled={bloqueioBusy || isDemoId(activeChat)}
+                onClick={alternarBloqueioConversa}
+                className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-red-500/10 hover:bg-red-500/20 text-red-200 text-left text-[13px] font-semibold disabled:opacity-40"
+              >
+                {contatoBloqueado ? <ShieldOff size={16} className="text-red-300" /> : <Ban size={16} className="text-red-300" />}
+                {bloqueioBusy ? "Aguarde..." : contatoBloqueado ? "Desbloquear usuário" : "Bloquear usuário"}
               </button>
               <button
                 type="button"
@@ -1221,6 +1351,45 @@ export function Chat({
                 <Trash2 size={16} className="text-red-400" />
                 Apagar conversa
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL DENUNCIAR USUÁRIO */}
+        {denunciaAberta && (
+          <div
+            className="fixed inset-0 z-[950] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            onClick={() => !denunciaBusy && setDenunciaAberta(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm bg-neutral-950 border border-white/10 rounded-3xl p-5 text-white shadow-2xl space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[15px] font-bold">Denunciar {activeChatContact.name}</p>
+                  <p className="text-[11px] text-neutral-400 mt-1">A denúncia é sigilosa e será analisada pela equipe.</p>
+                </div>
+                <button type="button" aria-label="Fechar denúncia" onClick={() => setDenunciaAberta(false)} className="text-neutral-400 hover:text-white">
+                  <X size={18} />
+                </button>
+              </div>
+              <textarea
+                value={motivoDenuncia}
+                onChange={(e) => setMotivoDenuncia(e.target.value)}
+                placeholder="Qual o motivo da denúncia?"
+                aria-label="Motivo da denúncia"
+                maxLength={1000}
+                className="w-full bg-white/[0.04] border border-white/10 rounded-2xl px-4 py-3 text-[13px] text-white focus:outline-none focus:border-[var(--libido-accent)] h-28 resize-none"
+              />
+              <div className="flex gap-3">
+                <button type="button" onClick={() => setDenunciaAberta(false)} disabled={denunciaBusy} className="flex-1 py-3 rounded-2xl bg-white/[0.04] border border-white/10 text-[12px] font-bold disabled:opacity-50">
+                  Cancelar
+                </button>
+                <button type="button" onClick={enviarDenunciaConversa} disabled={denunciaBusy || !motivoDenuncia.trim()} className="flex-1 py-3 rounded-2xl bg-red-600 text-[12px] font-bold disabled:opacity-50">
+                  {denunciaBusy ? "Enviando..." : "Enviar denúncia"}
+                </button>
+              </div>
             </div>
           </div>
         )}
