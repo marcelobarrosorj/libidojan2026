@@ -176,6 +176,7 @@ export default function App() {
 
   // PROMO-CAPTURA: guarda o codigo do link (?promo=MAIS18) na entrada do site
   useEffect(() => {
+    if (modoApp) return;
     try {
       const pPromo = new URLSearchParams(window.location.search).get('promo');
       if (pPromo && pPromo.trim()) localStorage.setItem('libido_promo', pPromo.trim().toUpperCase());
@@ -184,6 +185,7 @@ export default function App() {
 
   // PROMO-APP: ativa os dias gratis quando surge uma sessao logada
   useEffect(() => {
+    if (modoApp) return;
     const { data: promoData } = supabase.auth.onAuthStateChange((_evento, sessionPromo) => {
       if (!sessionPromo || !sessionPromo.user) return;
       const codigoPromo = localStorage.getItem('libido_promo');
@@ -212,6 +214,7 @@ export default function App() {
   // Nao apaga o pendente em falha transitória nem com perfil ainda
   // incompleto: tenta de novo apos onboarding/profileUpdated.
   useEffect(() => {
+    if (modoApp) return;
     let feito = false;
     let tentando = false;
     const tentarConvite = async () => {
@@ -420,6 +423,7 @@ export default function App() {
 
   const register = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (modoApp) { setIsLogin(true); setError('O aplicativo é somente para membros já cadastrados.'); return; }
     setError("");
     setMsg("");
 
@@ -483,7 +487,7 @@ export default function App() {
         setError("");
         setMsg("Seu e-mail ainda não foi confirmado. Clique no link enviado ou clique em Reenviar E-mail.");
       } else if (/invalid login credentials/i.test(m)) {
-        setError('E-mail ou senha incorretos. Se ainda não tem conta com este e-mail, toque em "Criar conta" acima; se já tem conta, use "Esqueci" para redefinir a senha.');
+        setError(modoApp ? 'E-mail ou senha incorretos. Confira os dados da sua conta existente ou use "Esqueci".' : 'E-mail ou senha incorretos. Se ainda não tem conta com este e-mail, toque em "Criar conta" acima; se já tem conta, use "Esqueci" para redefinir a senha.');
       } else {
         setError(m || "Não foi possível entrar agora. Tente novamente ou contate libidoapp@gmail.com.");
       }
@@ -567,7 +571,8 @@ export default function App() {
     setUser(null);
     setSupabaseUser(null);
     setPendingEmailVerification(false);
-    setShowLanding(true);
+    setShowLanding(!modoApp);
+    setIsLogin(true);
   };
 
   const handlePasswordRecoveryRequest = async (e: React.FormEvent) => {
@@ -711,6 +716,18 @@ export default function App() {
       !su.nickname ||
       !(su.relationship_status || su.relationshipStatus);
     if (perfilIncompleto || !supabaseUser) {
+      if (modoApp) {
+        return (
+          <div className="flex-1 flex flex-col items-center justify-center p-8 bg-[var(--libido-bg)] min-h-screen text-center">
+            <Logo size="md" />
+            <h2 className="text-xl font-black uppercase tracking-wider mt-8 mb-3">Conta não liberada no aplicativo</h2>
+            <p className="text-sm text-[var(--libido-muted)] max-w-sm mb-8 leading-relaxed">
+              Este aplicativo é somente para membros com cadastro já concluído. Não há cadastro nem conclusão de perfil dentro dele.
+            </p>
+            <button onClick={logout} className="bg-[var(--libido-surface-2)] border border-[var(--libido-border)] text-[var(--libido-text)] font-bold py-3 px-8 rounded-xl text-sm">Sair</button>
+          </div>
+        );
+      }
       return (
         <Onboarding
           userId={user.id}
@@ -719,7 +736,7 @@ export default function App() {
       );
     }
 
-    if (!temFotoObrigatoria(su)) {
+    if (!temFotoObrigatoria(su) && !modoApp) {
       return (
         <MandatoryPhotoGate
           userId={user.id}
@@ -915,13 +932,13 @@ export default function App() {
             </div>
 
             <h1 className="text-3xl font-fraunces font-medium text-[var(--libido-text)] leading-[1.1] mb-3">
-              {isLogin
+              {modoApp ? 'Suas conversas, com sigilo.' : isLogin
                 ? 'Conecte-se ao que desperta você.'
                 : 'Comece sua jornada discreta.'}
             </h1>
 
             <p className="text-[var(--libido-muted)] text-sm">
-              {isLogin
+              {modoApp ? 'Entre com sua conta existente para ver suas mensagens.' : isLogin
                 ? 'Seu espaço privado para descobrir, conversar e permanecer.'
                 : 'Crie sua conta para acessar o ambiente.'}
             </p>
@@ -1035,7 +1052,7 @@ export default function App() {
         ) : (
           <form
             className="flex flex-col gap-5 w-full"
-            onSubmit={isLogin ? login : register}
+            onSubmit={modoApp || isLogin ? login : register}
           >
             <div className="flex flex-col gap-2">
               <label className="text-[10px] font-bold tracking-[0.15em] uppercase text-[var(--libido-muted)] ml-1">

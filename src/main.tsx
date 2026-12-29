@@ -8,7 +8,10 @@ import './services/locationTracker';
 import './services/alertasSonoros';
 import './services/push';
 import { iniciarVigiaAtualizacao } from './services/atualizacaoApp';
+import { modoAppAtivo } from './utils/modoApp';
 
+// Normaliza deep link antes de qualquer captura comercial.
+const MODO_APP = modoAppAtivo();
 iniciarVigiaAtualizacao();
 
 createRoot(document.getElementById('root')!).render(
@@ -30,6 +33,7 @@ document.addEventListener('dragstart', (e) => {
 // CONVITE-CAPTURA: apenas guarda o codigo; o resgate e unico, no App,
 // para nao haver corrida entre dois resgates do mesmo link.
 (() => {
+  if (MODO_APP) return;
   try {
     const mPath = window.location.pathname.match(/\/invite\/([A-Za-z0-9\-_]+)/);
     const mHash = window.location.hash.match(/invite\/([A-Za-z0-9\-_]+)/);
@@ -45,6 +49,7 @@ document.addEventListener('dragstart', (e) => {
 // Slug so e guardado/gravado se for parceiro cadastrado e ativo no servidor;
 // slug invalido nao trava o usuario e erro de rede nao apaga a atribuicao.
 (async () => {
+  if (MODO_APP) return;
   try {
     const rotasReservadas = new Set(['', 'login', 'register', 'invite', 'admin', 'parceiros', 'partners', 'radar', 'chat', 'feed', 'profile', 'auth']);
     const seg = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0] || '';
