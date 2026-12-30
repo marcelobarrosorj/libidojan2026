@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { isUserOnline, parseTimestampUtcMs } from '../utils/presenceText';
+import { EstadoLocalizacao, podeCalcularDistancia } from './estadoLocalizacao';
 
 export type PerfilRadar = {
   peerId: string;
@@ -66,24 +67,20 @@ function faixaPorKm(km: number): { faixa: string; ordem: number; anelM: number }
   };
 }
 
-export async function carregarRadarMapa(raioKm: number | null = null): Promise<PerfilRadar[]> {
+export async function carregarRadarMapa(
+  raioKm: number | null = null,
+  minhaLocalizacao?: EstadoLocalizacao | null
+): Promise<PerfilRadar[]> {
   const { data: sessao } = await supabase.auth.getSession();
   const meuId = sessao?.session?.user?.id;
   if (!meuId) return [];
 
-  let minhaLat: number | null = null;
-  let minhaLon: number | null = null;
-  try {
-    const { data: meuPerfil } = await supabase
-      .from('users')
-      .select('lat, lon')
-      .eq('user_id', meuId)
-      .maybeSingle();
-    if (meuPerfil && coordValida((meuPerfil as any).lat, (meuPerfil as any).lon)) {
-      minhaLat = Number((meuPerfil as any).lat);
-      minhaLon = Number((meuPerfil as any).lon);
-    }
-  } catch (e) { console.error(e); }
+  // Distancia/faixa so com GPS fresco confirmado pelo chamador. Ponto
+  // salvo no banco e provisorio e nunca gera distancia (era a cidade
+  // antiga exibida como atual). Sem fresco: faixa vazia, sem ordenacao
+  // por distancia.
+  const minhaLat = podeCalcularDistancia(minhaLocalizacao) ? minhaLocalizacao.lat : null;
+  const minhaLon = podeCalcularDistancia(minhaLocalizacao) ? minhaLocalizacao.lon : null;
 
   const mapa = new Map<string, PerfilRadar>();
 
@@ -180,7 +177,7 @@ export async function carregarRadarMapa(raioKm: number | null = null): Promise<P
           if (!existente.foto && r.photo_url) existente.foto = String(r.photo_url).trim();
         } else {
           if (!String(r.photo_url || '').trim()) return;
-          const fx = dist !== null ? faixaPorKm(dist) : { faixa: r.faixa || '', ordem: 50, anelM: 0 };
+          const fx = dist !== null ? faixaPorKm(dist) : { faixa: '', ordem: 50, anelM: 0 };
           mapa.set(uid, {
             peerId: uid,
             nickname: r.nickname || 'Usuário',

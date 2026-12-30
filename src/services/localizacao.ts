@@ -5,6 +5,10 @@ export interface EnderecoLocal {
   lat?: number;
   lon?: number;
   origem?: 'gps' | 'ip';
+  precisaoM?: number;
+  capturedAt?: number;
+  /** IP e sempre provisorio e nao deve ser gravado como posicao confirmada. */
+  provisorio?: boolean;
 }
 
 const UFS_BR: Record<string, string> = {
@@ -179,14 +183,14 @@ export async function obterLocalizacaoPorIP(): Promise<EnderecoLocal | null> {
   const city = extrairCidadeBigDataCloud(d);
   const state = normalizarUF(d?.principalSubdivisionCode || d?.principalSubdivision || '');
   if (!city) return null;
-  // IP de operadora nao identifica bairro com seguranca; retorna apenas cidade e UF
+  // IP de operadora nao identifica bairro nem ponto: retorna apenas
+  // cidade/UF provisorios, sem coordenada utilizavel no radar.
   return {
     city,
     neighborhood: '',
     state,
-    lat: typeof d?.latitude === 'number' ? d.latitude : undefined,
-    lon: typeof d?.longitude === 'number' ? d.longitude : undefined,
     origem: 'ip',
+    provisorio: true,
   };
 }
 
@@ -200,8 +204,14 @@ export async function detectarLocalizacaoAtual(): Promise<EnderecoLocal | null> 
       );
     });
     if (pos) {
-      const porGps = await obterLocalizacaoPorCoordenadas(pos.coords.latitude, pos.coords.longitude);
-      if (porGps) return porGps;
+      const precisaoM = Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 99999;
+      const capturedAt = Number(pos.timestamp) || 0;
+      const idadeMs = Date.now() - capturedAt;
+      // Mesmo criterio do radar: >500m ou leitura antiga nao confirma cidade.
+      if (precisaoM > 0 && precisaoM <= 500 && capturedAt > 0 && idadeMs <= 90 * 1000 && idadeMs >= -30 * 1000) {
+        const porGps = await obterLocalizacaoPorCoordenadas(pos.coords.latitude, pos.coords.longitude);
+        if (porGps) return { ...porGps, precisaoM, capturedAt, provisorio: false };
+      }
     }
   }
   return await obterLocalizacaoPorIP();

@@ -1,18 +1,17 @@
 import { supabase } from './supabase';
 import { obterLocalizacaoPorCoordenadas, obterLocalizacaoPorIP, completarBairroAnterior } from './localizacao';
 
-const GEO_CACHE_KEY = 'libido_geo_cache_v5';
+const GEO_CACHE_KEY = 'libido_geo_cache_v6';
 const DISTANCIA_MUDANCA_M = 100;
 const INTERVALO_RECHECK_MS = 3 * 60 * 1000;
 // Pede leitura nova antes do limite de 3 min: watchPosition sozinho pode
 // ficar silencioso com o aparelho parado e a cidade de ontem persistia.
 export const INTERVALO_PEDIDO_MS = 2 * 60 * 1000;
-export const ESPERA_LEITURA_PRECISA_MS = 45 * 1000;
-export const PRECISAO_FALLBACK_MAXIMA_M = 20000;
+export const ESPERA_LEITURA_PRECISA_MS = 0;
 export const IDADE_MAXIMA_LEITURA_MS = 90 * 1000;
 export const VALIDADE_LOCALIZACAO_MS = 3 * 60 * 1000;
 export const MAX_LEITURAS_DESCARTADAS = 3;
-export const LOCALIZACAO_DIAG_VERSAO = 'loc-2026-12-23b';
+export const LOCALIZACAO_DIAG_VERSAO = 'loc-2026-12-30-radar';
 
 // Ultimo status fica guardado fora do evento: a Busca Avancada pode montar
 // depois do evento disparar (dispatch antes do addEventListener) e ficava
@@ -46,10 +45,6 @@ export function precisaoAceitavel(precisao: number): boolean {
   return Number.isFinite(precisao) && precisao > 0 && precisao <= PRECISAO_MAXIMA_M;
 }
 
-export function precisaoFallbackAceitavel(precisao: number): boolean {
-  return Number.isFinite(precisao) && precisao > PRECISAO_MAXIMA_M && precisao <= PRECISAO_FALLBACK_MAXIMA_M;
-}
-
 export function leituraRecente(capturedAt: number, agora = Date.now()): boolean {
   return Number.isFinite(capturedAt) && capturedAt > 0 &&
     agora - capturedAt <= IDADE_MAXIMA_LEITURA_MS && capturedAt - agora <= 30000;
@@ -63,9 +58,8 @@ export function localizacaoVencida(ultimaAtualizacaoMs: number, agora = Date.now
   return !ultimaAtualizacaoMs || agora - ultimaAtualizacaoMs > VALIDADE_LOCALIZACAO_MS;
 }
 
-// GPS confirmado uma vez nao bloqueia fallback para sempre: vencidos 3 min,
-// permissao negada/timeout/indisponivel devem tentar IP para nao exibir a
-// cidade antiga como atual.
+// IP e apenas sugestao provisoria de cidade: nao grava, nao atualiza
+// timestamp e nao bloqueia nem substitui GPS/salvo.
 export function deveUsarFallbackIp(ultimaAtualizacaoMs: number, agora = Date.now()): boolean {
   return localizacaoVencida(ultimaAtualizacaoMs, agora);
 }
@@ -76,15 +70,6 @@ export function deveRecuperarLeituraDescartada(
   agora = Date.now()
 ): boolean {
   return descartadasConsecutivas >= MAX_LEITURAS_DESCARTADAS || localizacaoVencida(ultimaAtualizacaoMs, agora);
-}
-
-export function candidatoGrossoDeveAceitar(
-  candidatoEm: number,
-  ultimaAtualizacaoMs: number
-): boolean {
-  // Sem sucesso anterior (0) aceita apos a espera; sucesso posterior ao
-  // candidato o torna obsoleto e ele nao deve sobrescrever.
-  return candidatoEm > 0 && ultimaAtualizacaoMs < candidatoEm;
 }
 
 export function statusErroGeolocalizacao(codigo: number): string {
@@ -159,6 +144,7 @@ function limparCachesAntigos() {
     localStorage.removeItem('libido_geo_cache_v2');
     localStorage.removeItem('libido_geo_cache_v3');
     localStorage.removeItem('libido_geo_cache_v4');
+    localStorage.removeItem('libido_geo_cache_v5');
   } catch {}
 }
 
@@ -201,8 +187,6 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
   let ultimaLon: number | null = null;
   let melhorPrecisao = Infinity;
   let seqGeo = 0;
-  let candidatoGrosso: { lat: number; lon: number; precisao: number; em: number } | null = null;
-  let timerCandidato: number | null = null;
   let timerRecheck: number | null = null;
   let gravando = false;
   let ultimaCapturaAceitaMs = 0;
@@ -288,9 +272,7 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
       const geocodificarComBairro = async (la: number, lo: number) => {
         const end = await obterLocalizacaoPorCoordenadas(la, lo);
         if (!end) return end;
-        // Leitura grossa (>500m) nao identifica bairro: descarta o bairro
-        // geocodificado dela e so preserva o ja gravado se a cidade bater.
-        const base = precisaoAceitavel(precisao) ? end : { ...end, neighborhood: '' };
+        const base = end;
         if (base.neighborhood) return base;
         const anterior = await lerRegistroProprio();
         return completarBairroAnterior(base, anterior?.city, anterior?.neighborhood);
@@ -351,6 +333,10 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
             lat,
             lon,
             precisao,
+            precisaoM: precisao,
+            capturedAt,
+            fonte: 'gps',
+            provisorio: false,
             city: endereco.city || '',
             neighborhood: endereco.neighborhood || '',
             state: endereco.state || '',
@@ -374,9 +360,9 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
         return;
       }
       if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('libido:gps', { detail: { lat, lon, capturedAt, ...endereco } }));
+        window.dispatchEvent(new CustomEvent('libido:gps', { detail: { lat, lon, capturedAt, precisao, precisaoM: precisao, fonte: 'gps', provisorio: false, ...endereco } }));
         emitirStatus('atualizada', {
-          capturedAt, precisao: Math.round(precisao),
+          capturedAt, precisao: Math.round(precisao), precisaoM: Math.round(precisao), fonte: 'gps', provisorio: false,
           cidadeGravada: cidadeGravada || endereco.city || '',
           bairroGravado: String(registro?.neighborhood || endereco.neighborhood || ''),
           gravadoEm: registro?.last_location_at || null,
@@ -397,11 +383,6 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
 
   const aceitarPosicao = (lat: number, lon: number, precisao: number, capturedAt = Date.now()) => {
     gpsConfirmado = true;
-    candidatoGrosso = null;
-    if (timerCandidato !== null) {
-      window.clearTimeout(timerCandidato);
-      timerCandidato = null;
-    }
     ultimaLat = lat;
     ultimaLon = lon;
     if (precisao > 0) melhorPrecisao = Math.min(melhorPrecisao, precisao);
@@ -432,39 +413,15 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
     descartadasConsecutivas = 0;
 
     if (!precisaoAceitavel(precisao)) {
-      // Leitura grossa nao sobrescreve de imediato, mas tambem nao pode
-      // deixar a localizacao de ontem para sempre. Guarda a melhor leitura
-      // e, se nenhuma precisa chegar em 45s, usa essa melhor disponivel
-      // (ate 5 km) para atualizar cidade/bairro dentro do limite pedido.
-      if (!precisaoFallbackAceitavel(precisao)) {
-        // Precisao pior que 20km nao identifica cidade com seguranca, mas
-        // tambem nao pode ser retorno mudo perpetuando a cidade antiga.
-        void tentarIp('precisao-insuficiente');
-        agendarRecuperacao('precisao-insuficiente');
-        return;
-      }
-      emitirStatus('atualizando', { capturedAt, precisao });
-      if (!candidatoGrosso || precisao < candidatoGrosso.precisao) {
-        candidatoGrosso = { lat, lon, precisao, em: capturedAt };
-      }
-      const idadeSucesso = ultimaAtualizacaoMs ? Date.now() - ultimaAtualizacaoMs : Infinity;
-      if (idadeSucesso >= INTERVALO_PEDIDO_MS && candidatoGrosso && candidatoGrossoDeveAceitar(candidatoGrosso.em, ultimaAtualizacaoMs)) {
-        aceitarPosicao(candidatoGrosso.lat, candidatoGrosso.lon, candidatoGrosso.precisao, candidatoGrosso.em);
-        return;
-      }
-      if (timerCandidato === null) {
-        timerCandidato = window.setTimeout(() => {
-          timerCandidato = null;
-          if (!encerrado && candidatoGrosso && candidatoGrossoDeveAceitar(candidatoGrosso.em, ultimaAtualizacaoMs)) {
-            aceitarPosicao(candidatoGrosso.lat, candidatoGrosso.lon, candidatoGrosso.precisao, candidatoGrosso.em);
-          } else if (!encerrado) {
-            candidatoGrosso = null;
-            // Candidato obsoleto descartado nao pode virar silencio:
-            // pede leitura fresca para fechar o ciclo dentro do limite.
-            if (localizacaoVencida(ultimaAtualizacaoMs)) agendarRecuperacao('atualizando');
-          }
-        }, ESPERA_LEITURA_PRECISA_MS);
-      }
+      // >500m e rejeitada sempre: nao grava cidade/coordenada, nao vira
+      // distancia e nao renova timestamp. IP so rotula provisoriamente.
+      emitirStatus('precisao-insuficiente', {
+        capturedAt, precisao: Math.round(precisao), precisaoM: Math.round(precisao),
+        erroCodigo: 'precisao-insuficiente',
+        erroMensagem: 'GPS sem precisao suficiente (limite 500m)',
+      });
+      void tentarIp('precisao-insuficiente');
+      agendarRecuperacao('precisao-insuficiente');
       return;
     }
 
@@ -490,7 +447,9 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
   const tentarIp = async (motivo = 'sem-gps') => {
     if (encerrado) return;
     emitirStatus(motivo);
-    // Sucesso recente nao precisa IP; sucesso vencido (>3min) nao bloqueia.
+    // Com GPS fresco nao ha o que sugerir; sem GPS, IP e so rotulo
+    // provisorio. Nunca grava no banco, nunca atualiza ultimaAtualizacaoMs/
+    // ultimaCapturaAceitaMs e nunca bloqueia a proxima leitura GPS.
     if (!deveUsarFallbackIp(ultimaAtualizacaoMs)) return;
     if (Date.now() - ultimoFallbackIpMs < 60000) return;
     ultimoFallbackIpMs = Date.now();
@@ -498,44 +457,18 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
     try {
       const end = await obterLocalizacaoPorIP();
       if (encerrado || ultimaAtualizacaoMs > inicio) return;
-      if (!end || !end.city) {
-        agendarRecuperacao(motivo === 'permissao-negada' ? motivo : 'gps-indisponivel');
-        return;
-      }
-      // Nao consultar user_profiles.last_location_at: a view nao expoe essa
-      // coluna. A validade local e a fonte para decidir o fallback.
-      // IP nao sabe bairro, mas tambem nao pode apagar o bairro gravado
-      // pelo GPS quando a cidade e a mesma (a RPC sobrescreve com null).
-      const anteriorIp = await lerRegistroProprio();
-      const endIp = completarBairroAnterior(
-        { city: end.city, neighborhood: '' },
-        anteriorIp?.city,
-        anteriorIp?.neighborhood
-      );
-      const resultadoIp = await rpcLocalizacao({
-        p_lat: null,
-        p_lon: null,
-        p_city: end.city,
-        p_neighborhood: endIp.neighborhood || null,
-        p_state: end.state || null,
-        p_atualizar_endereco: true,
-      }, Date.now());
-      if (resultadoRpcLocalizacaoAceito(resultadoIp) && typeof window !== 'undefined') {
-        ultimaAtualizacaoMs = Date.now();
-        ultimaCapturaAceitaMs = Math.max(ultimaCapturaAceitaMs, Date.now());
-        descartadasConsecutivas = 0;
-        emitirStatus('atualizada-ip', { cidadeGravada: end.city, erroCodigo: '', erroMensagem: '' });
-        window.dispatchEvent(new Event('profileUpdated'));
-        window.dispatchEvent(new Event('feedUpdated'));
-      } else {
-        emitirStatus('erro-gravacao', {
-          erroCodigo: String((resultadoIp as any)?.error?.code || 'data-false'),
-          erroMensagem: String((resultadoIp as any)?.error?.message || 'Servidor rejeitou a gravacao por IP'),
-        });
-        agendarRecuperacao('erro-gravacao');
-      }
+      if (!end || !end.city) return;
+      emitirStatus('ip-provisorio', {
+        cidadeIp: end.city,
+        state: end.state || '',
+        fonte: 'ip',
+        provisorio: true,
+        erroCodigo: '',
+        erroMensagem: '',
+      });
     } catch {
-      if (!encerrado) agendarRecuperacao(motivo === 'permissao-negada' ? motivo : 'gps-indisponivel');
+      // Silencio proposital: status do motivo ja foi emitido e a
+      // recuperacao GPS segue agendada pelo chamador.
     }
   };
 
@@ -608,7 +541,6 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
       navigator.geolocation.clearWatch(watchId);
     }
     if (timerRecheck !== null) window.clearInterval(timerRecheck);
-    if (timerCandidato !== null) window.clearTimeout(timerCandidato);
     if (timerRetry !== null) window.clearTimeout(timerRetry);
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', aoVoltarVisivel);
