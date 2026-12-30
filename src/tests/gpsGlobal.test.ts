@@ -4,30 +4,26 @@ import {
   ESPERA_LEITURA_PRECISA_MS,
   INTERVALO_PEDIDO_MS,
   precisaoAceitavel,
-  precisaoFallbackAceitavel,
   leituraRecente,
   deveAceitarCaptura,
   resultadoRpcLocalizacaoAceito,
   persistirCapturaLocalizacao,
   deveUsarFallbackIp,
   deveRecuperarLeituraDescartada,
-  candidatoGrossoDeveAceitar,
   statusErroGeolocalizacao,
 } from '../services/gpsGlobal';
 import { completarBairroAnterior, formatarCidadeBairro } from '../services/localizacao';
 
 describe('cadencia de localizacao', () => {
-  it('pede GPS novo antes de 3 minutos', () => {
+  it('pede GPS novo antes de 3 minutos, sem espera por leitura grossa', () => {
     expect(INTERVALO_PEDIDO_MS).toBeLessThan(3 * 60 * 1000);
-    expect(INTERVALO_PEDIDO_MS + ESPERA_LEITURA_PRECISA_MS).toBeLessThanOrEqual(3 * 60 * 1000);
+    expect(ESPERA_LEITURA_PRECISA_MS).toBe(0);
   });
 
-  it('precisa ate 500m e fallback de cidade limitado a 20km', () => {
+  it('precisa ate 500m; acima disso rejeita sempre', () => {
     expect(precisaoAceitavel(500)).toBe(true);
     expect(precisaoAceitavel(501)).toBe(false);
-    expect(precisaoFallbackAceitavel(501)).toBe(true);
-    expect(precisaoFallbackAceitavel(20000)).toBe(true);
-    expect(precisaoFallbackAceitavel(20001)).toBe(false);
+    expect(precisaoAceitavel(20000)).toBe(false);
   });
 });
 
@@ -100,12 +96,13 @@ describe('escrita unica coords+endereco (bug cidade de ontem)', () => {
 describe('nenhum caminho silencioso perpetua cidade antiga', () => {
   const agora = Date.UTC(2026, 11, 23, 20, 35);
 
-  it('precisao pior que 20km nao e aceita nem fallback de cidade', () => {
-    expect(precisaoAceitavel(20001)).toBe(false);
-    expect(precisaoFallbackAceitavel(20001)).toBe(false);
+  it('precisao >500m rejeita, IP so provisorio e recuperacao GPS segue', () => {
+    expect(precisaoAceitavel(501)).toBe(false);
     const gps = readFileSync('src/services/gpsGlobal.ts', 'utf8');
     expect(gps).toContain("tentarIp('precisao-insuficiente')");
     expect(gps).toContain("agendarRecuperacao('precisao-insuficiente')");
+    expect(gps).not.toContain('candidatoGrosso');
+    expect(gps).not.toContain('atualizada-ip');
   });
 
   it('stale repetida ou sucesso vencido dispara recuperacao/IP', () => {
@@ -114,19 +111,13 @@ describe('nenhum caminho silencioso perpetua cidade antiga', () => {
     expect(deveRecuperarLeituraDescartada(1, agora - 1000, agora)).toBe(false);
   });
 
-  it('permissao/timeout/indisponivel tem status especifico e IP apos 3min', () => {
+  it('permissao/timeout/indisponivel tem status especifico e IP provisorio apos 3min', () => {
     expect(statusErroGeolocalizacao(1)).toBe('permissao-negada');
     expect(statusErroGeolocalizacao(3)).toBe('gps-timeout');
     expect(statusErroGeolocalizacao(2)).toBe('gps-indisponivel');
     expect(deveUsarFallbackIp(0, agora)).toBe(true);
     expect(deveUsarFallbackIp(agora - 4 * 60 * 1000, agora)).toBe(true);
     expect(deveUsarFallbackIp(agora - 1000, agora)).toBe(false);
-  });
-
-  it('candidato grosso sem sucesso anterior aceita; sucesso posterior o invalida', () => {
-    expect(candidatoGrossoDeveAceitar(agora, 0)).toBe(true);
-    expect(candidatoGrossoDeveAceitar(agora, agora - 1000)).toBe(true);
-    expect(candidatoGrossoDeveAceitar(agora, agora + 1000)).toBe(false);
   });
 
   it('RPC sempre 7 argumentos e migracao remove overload antigo', () => {
