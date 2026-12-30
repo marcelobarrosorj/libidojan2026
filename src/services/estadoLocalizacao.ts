@@ -163,6 +163,64 @@ export function posicaoFresca(
   return idade >= -30 * 1000 && idade <= VALIDADE_POSICAO_FRESCA_MS;
 }
 
+export type ViolacaoInvarianteLocalizacao =
+  | 'fonte-invalida'
+  | 'nao-gps-marcado-atual'
+  | 'gps-incompleto-marcado-atual'
+  | 'ip-com-coordenada'
+  | 'coordenada-invalida';
+
+/**
+ * Invariante permanente do radar (carro-chefe):
+ * somente GPS fresco, preciso e com timestamp pode ser "atual" ou gerar
+ * distancia. Qualquer estado inconsistente e rebaixado para provisorio;
+ * nunca e promovido silenciosamente.
+ */
+export function verificarInvariantesLocalizacao(
+  estado: EstadoLocalizacao | null | undefined,
+  agora = Date.now()
+): ViolacaoInvarianteLocalizacao[] {
+  if (!estado) return [];
+  const violacoes: ViolacaoInvarianteLocalizacao[] = [];
+  if (!['gps', 'salvo', 'ip'].includes(estado.fonte)) violacoes.push('fonte-invalida');
+  if (estado.fonte !== 'gps' && estado.provisorio === false) {
+    violacoes.push('nao-gps-marcado-atual');
+  }
+  if (estado.fonte === 'ip' && (estado.lat !== null || estado.lon !== null)) {
+    violacoes.push('ip-com-coordenada');
+  }
+  if ((estado.lat !== null || estado.lon !== null) && !coordenadaValida(estado.lat, estado.lon)) {
+    violacoes.push('coordenada-invalida');
+  }
+  if (
+    estado.fonte === 'gps' &&
+    estado.provisorio === false &&
+    (!coordenadaValida(estado.lat, estado.lon) ||
+      !precisaoRadarAceitavel(estado.precisaoM) ||
+      !estado.capturedAt ||
+      estado.capturedAt - agora > 30 * 1000)
+  ) {
+    // Expirar apos 3min e normal: sanitizador rebaixa sem alerta.
+    violacoes.push('gps-incompleto-marcado-atual');
+  }
+  return violacoes;
+}
+
+/** Sanitiza qualquer estado antes de exibicao/calculo. */
+export function estadoSeguroRadar(
+  estado: EstadoLocalizacao | null | undefined,
+  agora = Date.now()
+): EstadoLocalizacao | null {
+  if (!estado) return null;
+  if (!['gps', 'salvo', 'ip'].includes(estado.fonte)) return null;
+  if (estado.fonte === 'ip') {
+    return { ...estado, lat: null, lon: null, precisaoM: null, capturedAt: null, provisorio: true };
+  }
+  if (!coordenadaValida(estado.lat, estado.lon)) return null;
+  if (estado.fonte === 'salvo') return { ...estado, provisorio: true };
+  return { ...estado, provisorio: !posicaoFresca(estado, agora) };
+}
+
 export function podeCalcularDistancia(
   estado: EstadoLocalizacao | null | undefined,
   agora = Date.now()
@@ -185,7 +243,7 @@ export function rotuloEstadoLocalizacao(
       : 'Posição provisória por IP, sem GPS';
   }
   if (estado.fonte === 'gps') {
-    return 'Última posição GPS vencida (provisória) — atualize para ver distâncias';
+    return 'Última posição GPS vencida (provisória) — buscando automaticamente';
   }
   const local = [estado.neighborhood, estado.city].filter(Boolean).join(', ');
   return local

@@ -1,4 +1,4 @@
-import { obterLocalizacaoPorIP } from './localizacao';
+import { validarLeituraGps } from './estadoLocalizacao';
 
 export interface LugarProximo {
   id: string;
@@ -98,35 +98,28 @@ function dedupeLugares(lista: LugarProximo[]): LugarProximo[] {
 }
 
 export async function obterCoordenadasAtuais(
-  fallbackLat?: number | null,
-  fallbackLon?: number | null
+  _fallbackLat?: number | null,
+  _fallbackLon?: number | null
 ): Promise<{ lat: number; lon: number } | null> {
-  if (typeof navigator !== 'undefined' && navigator.geolocation) {
-    const pos = await new Promise<GeolocationPosition | null>((resolve) => {
-      navigator.geolocation.getCurrentPosition(
-        (p) => resolve(p),
-        () => resolve(null),
-        { enableHighAccuracy: true, timeout: 7000, maximumAge: 60000 }
-      );
-    });
-    if (pos && Number.isFinite(pos.coords.latitude) && Number.isFinite(pos.coords.longitude)) {
-      return { lat: pos.coords.latitude, lon: pos.coords.longitude };
-    }
-  }
-  if (
-    typeof fallbackLat === 'number' &&
-    typeof fallbackLon === 'number' &&
-    Number.isFinite(fallbackLat) &&
-    Number.isFinite(fallbackLon) &&
-    !(fallbackLat === 0 && fallbackLon === 0)
-  ) {
-    return { lat: fallbackLat, lon: fallbackLon };
-  }
-  const ip = await obterLocalizacaoPorIP();
-  if (ip && typeof ip.lat === 'number' && typeof ip.lon === 'number') {
-    return { lat: ip.lat, lon: ip.lon };
-  }
-  return null;
+  // Check-in/lugares usam a mesma invariante do radar: somente GPS fresco
+  // <=500m/<=90s. Ponto salvo de outra cidade e IP nunca viram "onde estou".
+  if (typeof navigator === 'undefined' || !navigator.geolocation) return null;
+  const pos = await new Promise<GeolocationPosition | null>((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve(p),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  });
+  if (!pos) return null;
+  const validacao = validarLeituraGps({
+    lat: pos.coords.latitude,
+    lon: pos.coords.longitude,
+    precisaoM: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 99999,
+    capturedAt: Number(pos.timestamp) || 0,
+  });
+  if (!validacao.ok) return null;
+  return { lat: validacao.estado.lat as number, lon: validacao.estado.lon as number };
 }
 
 async function consultarOverpass(lat: number, lon: number, raioM: number): Promise<LugarProximo[]> {

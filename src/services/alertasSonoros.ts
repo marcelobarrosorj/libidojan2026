@@ -1,6 +1,7 @@
 // ALERTAS-SOM: som de mensagem nova + alerta de proximidade (app aberto)
 import { supabase } from './supabase';
 import { tocarMensagem, tocarProximidade } from './sons';
+import { estadoSeguroRadar, posicaoFresca, validarLeituraGps } from './estadoLocalizacao';
 
 const RAIO_PROXIMIDADE_M = 500;
 const COOLDOWN_PROXIMIDADE_MS = 10 * 60 * 1000;
@@ -8,7 +9,8 @@ const INTERVALO_CHECAGEM_MS = 45000;
 
 let iniciado = false;
 let meuId: string | null = null;
-let meuPonto: { lat: number; lon: number } | null = null;
+let meuPonto: { lat: number; lon: number; capturedAt: number } | null = null;
+let ultimaCapturaAceitaMs = 0;
 const ultimoAviso: Record<string, number> = {};
 const jaTocados: Record<string, boolean> = {};
 
@@ -91,6 +93,11 @@ function escutarMensagens(): void {
 
 async function checarProximidade(): Promise<void> {
   if (!meuPonto || !meuId) return;
+  // Proximidade nunca usa ponto vencido: viagem sem GPS novo = sem alerta.
+  if (!posicaoFresca(estadoSeguroRadar({ lat: meuPonto.lat, lon: meuPonto.lon, precisaoM: 500, capturedAt: meuPonto.capturedAt, fonte: 'gps', provisorio: false }))) {
+    meuPonto = null;
+    return;
+  }
   try {
     const { data, error } = await supabase
       .from('users')
@@ -130,9 +137,14 @@ function iniciarGps(): void {
   if (typeof window === 'undefined') return;
   window.addEventListener('libido:gps', function (e: any) {
     const d = e && e.detail ? e.detail : null;
-    if (d && typeof d.lat === 'number' && typeof d.lon === 'number') {
-      meuPonto = { lat: d.lat, lon: d.lon };
-    }
+    if (!d) return;
+    const validacao = validarLeituraGps(
+      { lat: Number(d.lat), lon: Number(d.lon), precisaoM: Number(d.precisaoM ?? d.precisao), capturedAt: Number(d.capturedAt) },
+      ultimaCapturaAceitaMs
+    );
+    if (!validacao.ok) return;
+    ultimaCapturaAceitaMs = validacao.estado.capturedAt || 0;
+    meuPonto = { lat: validacao.estado.lat as number, lon: validacao.estado.lon as number, capturedAt: ultimaCapturaAceitaMs };
   });
 }
 

@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { obterLocalizacaoPorCoordenadas, obterLocalizacaoPorIP, completarBairroAnterior } from './localizacao';
+import { registrarEventoDiagnosticoRadar } from './diagnosticoRadar';
 
 const GEO_CACHE_KEY = 'libido_geo_cache_v6';
 const DISTANCIA_MUDANCA_M = 100;
@@ -11,7 +12,8 @@ export const ESPERA_LEITURA_PRECISA_MS = 0;
 export const IDADE_MAXIMA_LEITURA_MS = 90 * 1000;
 export const VALIDADE_LOCALIZACAO_MS = 3 * 60 * 1000;
 export const MAX_LEITURAS_DESCARTADAS = 3;
-export const LOCALIZACAO_DIAG_VERSAO = 'loc-2026-12-30-radar';
+export const LOCALIZACAO_DIAG_VERSAO = 'loc-2026-12-30-radar-invariantes-v1';
+export const RETRY_GPS_MS = [5000, 10000, 20000, 30000];
 
 // Ultimo status fica guardado fora do evento: a Busca Avancada pode montar
 // depois do evento disparar (dispatch antes do addEventListener) e ficava
@@ -22,6 +24,8 @@ export function obterUltimoStatusLocalizacao(): Record<string, any> | null {
 }
 export function registrarStatusLocalizacao(detalhe: Record<string, any>): void {
   ultimoStatusLocalizacao = { ...detalhe, versao: LOCALIZACAO_DIAG_VERSAO };
+  // Monitoramento permanente e privado: status/faixas, nunca coordenada.
+  registrarEventoDiagnosticoRadar(ultimoStatusLocalizacao);
 }
 
 // Relogio do aparelho adiantado/atrasado faz a RPC rejeitar p_captured_at
@@ -194,6 +198,9 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
   let timerRetry: number | null = null;
   let descartadasConsecutivas = 0;
   let ultimaRecuperacaoMs = 0;
+  let tentativasRetry = 0;
+  let pedidoEmAndamentoDesde = 0;
+  let permissaoGeo: any = null;
   const emitirStatus = (status: string, detalhe: Record<string, any> = {}) => {
     const completo = { status, at: Date.now(), ...detalhe };
     registrarStatusLocalizacao(completo);
@@ -202,16 +209,16 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
     }
   };
 
-  const agendarRecuperacao = (status: string) => {
-    emitirStatus(status);
-    const agora = Date.now();
-    if (agora - ultimaRecuperacaoMs < 30000) return;
-    ultimaRecuperacaoMs = agora;
-    if (timerRetry !== null) window.clearTimeout(timerRetry);
+  const agendarRecuperacao = (status: string, detalhe: Record<string, any> = {}) => {
+    emitirStatus(status, detalhe);
+    if (timerRetry !== null) return;
+    const espera = RETRY_GPS_MS[Math.min(tentativasRetry, RETRY_GPS_MS.length - 1)];
+    tentativasRetry += 1;
+    ultimaRecuperacaoMs = Date.now();
     timerRetry = window.setTimeout(() => {
       timerRetry = null;
-      if (!encerrado) pedirLeituraFresca(true, true);
-    }, 30000);
+      if (!encerrado && document.visibilityState === 'visible') pedirLeituraFresca(true, true);
+    }, espera);
   };
 
   const lerRegistroProprio = async () => {
@@ -292,17 +299,12 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
           erroCodigo: String(resultado?.error?.code || 'data-false'),
           erroMensagem: String(resultado?.error?.message || 'Servidor rejeitou a gravacao'),
         });
-        if (!pendente) {
-          if (timerRetry !== null) window.clearTimeout(timerRetry);
-          timerRetry = window.setTimeout(() => {
-            timerRetry = null;
-            if (!encerrado) pedirLeituraFresca(true);
-          }, 30000);
-        }
+        if (!pendente) agendarRecuperacao('erro-gravacao', { capturedAt });
         return;
       }
 
       ultimaAtualizacaoMs = Date.now();
+      tentativasRetry = 0;
       descartadasConsecutivas = 0;
       ultimaCapturaAceitaMs = Math.max(ultimaCapturaAceitaMs, capturedAt);
       ultimaLat = lat;
@@ -315,13 +317,7 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
         // Coordenadas gravadas, mas cidade/bairro não confirmados: não
         // declara sucesso completo e pede leitura fresca para geocodificar.
         emitirStatus('erro-gravacao', { capturedAt });
-        if (!pendente) {
-          if (timerRetry !== null) window.clearTimeout(timerRetry);
-          timerRetry = window.setTimeout(() => {
-            timerRetry = null;
-            if (!encerrado) pedirLeituraFresca(true);
-          }, 30000);
-        }
+        if (!pendente) agendarRecuperacao('erro-gravacao', { capturedAt });
         return;
       }
 
@@ -383,9 +379,16 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
 
   const aceitarPosicao = (lat: number, lon: number, precisao: number, capturedAt = Date.now()) => {
     gpsConfirmado = true;
+    tentativasRetry = 0;
+    ultimaCapturaAceitaMs = Math.max(ultimaCapturaAceitaMs, capturedAt);
     ultimaLat = lat;
     ultimaLon = lon;
     if (precisao > 0) melhorPrecisao = Math.min(melhorPrecisao, precisao);
+    // Radar confirma ja: geocode/RPC nao podem segurar um GPS valido.
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('libido:gps', { detail: { lat, lon, capturedAt, precisao, precisaoM: precisao, fonte: 'gps', provisorio: false } }));
+      emitirStatus('atualizada', { capturedAt, precisao: Math.round(precisao), precisaoM: Math.round(precisao), fonte: 'gps', provisorio: false });
+    }
     void gravarPosicao(lat, lon, precisao, capturedAt);
   };
 
@@ -421,7 +424,7 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
         erroMensagem: 'GPS sem precisao suficiente (limite 500m)',
       });
       void tentarIp('precisao-insuficiente');
-      agendarRecuperacao('precisao-insuficiente');
+      agendarRecuperacao('precisao-insuficiente', { capturedAt, precisao: Math.round(precisao), precisaoM: Math.round(precisao), erroCodigo: 'precisao-insuficiente' });
       return;
     }
 
@@ -473,6 +476,8 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
   };
 
   const pedirLeituraFresca = (forcar = false, preservarStatus = false) => {
+    if (pedidoEmAndamentoDesde && Date.now() - pedidoEmAndamentoDesde < 25000) return;
+    pedidoEmAndamentoDesde = Date.now();
     if (!preservarStatus) emitirStatus('atualizando');
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       void tentarIp('sem-suporte');
@@ -480,8 +485,9 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
       return;
     }
     navigator.geolocation.getCurrentPosition(
-      (pos: GeolocationPosition) => processarPosicao(pos, forcar),
+      (pos: GeolocationPosition) => { pedidoEmAndamentoDesde = 0; processarPosicao(pos, forcar); },
       (erro: GeolocationPositionError) => {
+        pedidoEmAndamentoDesde = 0;
         const status = statusErroGeolocalizacao(erro.code);
         emitirStatus(status, { erroCodigo: `geo-${erro.code}`, erroMensagem: String(erro.message || status) });
         if (status === 'permissao-negada') {
@@ -490,8 +496,9 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
           return;
         }
         navigator.geolocation.getCurrentPosition(
-          (pos: GeolocationPosition) => processarPosicao(pos, forcar),
+          (pos: GeolocationPosition) => { pedidoEmAndamentoDesde = 0; processarPosicao(pos, forcar); },
           (erro2: GeolocationPositionError) => {
+            pedidoEmAndamentoDesde = 0;
             const status2 = statusErroGeolocalizacao(erro2.code);
             emitirStatus(status2, { erroCodigo: `geo-${erro2.code}`, erroMensagem: String(erro2.message || status2) });
             void tentarIp(status2);
@@ -504,26 +511,40 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
     );
   };
 
-  pedirLeituraFresca(true);
-
-  if (typeof navigator !== 'undefined' && navigator.geolocation) {
+  const iniciarWatch = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation || encerrado) return;
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
     watchId = navigator.geolocation.watchPosition(
       (pos: GeolocationPosition) => processarPosicao(pos, false),
-      (erro: GeolocationPositionError) => { const status = statusErroGeolocalizacao(erro.code); void tentarIp(status); agendarRecuperacao(status); },
+      (erro: GeolocationPositionError) => { const status = statusErroGeolocalizacao(erro.code); void tentarIp(status); agendarRecuperacao(status, { erroCodigo: `geo-${erro.code}`, erroMensagem: String(erro.message || status) }); },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
     );
-  }
+  };
+  iniciarWatch();
+  pedirLeituraFresca(true);
+  try {
+    void (navigator as any)?.permissions?.query?.({ name: 'geolocation' }).then((perm: any) => {
+      permissaoGeo = perm;
+      const aoMudar = () => {
+        if (encerrado) return;
+        if (perm.state === 'denied') agendarRecuperacao('permissao-negada', { erroCodigo: 'geo-1' });
+        else { iniciarWatch(); pedirLeituraFresca(true); }
+      };
+      perm.addEventListener?.('change', aoMudar);
+      permissaoGeo._aoMudar = aoMudar;
+      if (perm.state === 'denied') agendarRecuperacao('permissao-negada', { erroCodigo: 'geo-1' });
+    }).catch(() => {});
+  } catch {}
 
-  // Garantia de cadencia: mesmo sem watchPosition disparar, pede GPS novo
-  // a cada 2 min com o app aberto. Assim a atualizacao fica <= 3 min.
   timerRecheck = window.setInterval(() => {
-    if (!encerrado && document.visibilityState === 'visible') pedirLeituraFresca(true);
-  }, INTERVALO_PEDIDO_MS);
+    if (!encerrado && document.visibilityState === 'visible' &&
+        (!gpsConfirmado || Date.now() - ultimaAtualizacaoMs > 60000)) pedirLeituraFresca(true);
+  }, 30000);
 
   const aoVoltarVisivel = () => {
-    if (document.visibilityState === 'visible' && Date.now() - ultimaAtualizacaoMs > 60000) {
-      pedirLeituraFresca(true);
-    }
+    if (document.visibilityState !== 'visible' || encerrado) return;
+    iniciarWatch();
+    if (!gpsConfirmado || Date.now() - ultimaAtualizacaoMs > 15000) pedirLeituraFresca(true);
   };
   const aoPedirAtualizacao = () => pedirLeituraFresca(true);
   if (typeof document !== 'undefined') {
@@ -532,6 +553,7 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
   if (typeof window !== 'undefined') {
     window.addEventListener('focus', aoVoltarVisivel);
     window.addEventListener('pageshow', aoVoltarVisivel);
+    window.addEventListener('online', aoVoltarVisivel);
     window.addEventListener('libido:atualizar-localizacao', aoPedirAtualizacao);
   }
 
@@ -542,12 +564,14 @@ function iniciarGpsGlobalInterno(userId: string): () => void {
     }
     if (timerRecheck !== null) window.clearInterval(timerRecheck);
     if (timerRetry !== null) window.clearTimeout(timerRetry);
+    try { permissaoGeo?.removeEventListener?.('change', permissaoGeo._aoMudar); } catch {}
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', aoVoltarVisivel);
     }
     if (typeof window !== 'undefined') {
       window.removeEventListener('focus', aoVoltarVisivel);
       window.removeEventListener('pageshow', aoVoltarVisivel);
+      window.removeEventListener('online', aoVoltarVisivel);
       window.removeEventListener('libido:atualizar-localizacao', aoPedirAtualizacao);
     }
   };

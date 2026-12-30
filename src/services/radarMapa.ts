@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import { isUserOnline, parseTimestampUtcMs } from '../utils/presenceText';
-import { EstadoLocalizacao, podeCalcularDistancia } from './estadoLocalizacao';
+import { EstadoLocalizacao, estadoSeguroRadar, podeCalcularDistancia } from './estadoLocalizacao';
 
 export type PerfilRadar = {
   peerId: string;
@@ -79,8 +79,9 @@ export async function carregarRadarMapa(
   // salvo no banco e provisorio e nunca gera distancia (era a cidade
   // antiga exibida como atual). Sem fresco: faixa vazia, sem ordenacao
   // por distancia.
-  const minhaLat = podeCalcularDistancia(minhaLocalizacao) ? minhaLocalizacao.lat : null;
-  const minhaLon = podeCalcularDistancia(minhaLocalizacao) ? minhaLocalizacao.lon : null;
+  const estadoSeguro = estadoSeguroRadar(minhaLocalizacao);
+  const minhaLat = podeCalcularDistancia(estadoSeguro) ? estadoSeguro.lat : null;
+  const minhaLon = podeCalcularDistancia(estadoSeguro) ? estadoSeguro.lon : null;
 
   const mapa = new Map<string, PerfilRadar>();
 
