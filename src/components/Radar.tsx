@@ -6,7 +6,7 @@ import { IntencaoRadarBar } from './elite/IntencaoRadarBar';
 import { filtrarEOrdenarVitrineCasais } from '../services/eliteFeatures';
 import { carregarRadarMapa } from '../services/radarMapa';
 import { useState, useEffect, useMemo } from 'react';
-import { Users, Map as MapIcon, List as ListIcon, MapPin, Crosshair } from 'lucide-react';
+import { Users, Map as MapIcon, List as ListIcon, MapPin } from 'lucide-react';
 import { useMinhaLocalizacao } from '../hooks/useMinhaLocalizacao';
 import { podeCalcularDistancia } from '../services/estadoLocalizacao';
 import { User } from '../types';
@@ -194,20 +194,12 @@ export function Radar({ userId, navigate, currentUser }: RadarProps) {
         </div>
       </div>
 
-      <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-[var(--libido-border)] bg-[var(--libido-surface-2)]/60 px-3 py-2">
+      <div className="mb-3 rounded-2xl border border-[var(--libido-border)] bg-[var(--libido-surface-2)]/60 px-3 py-2">
         <p className="text-[10px] font-bold text-[var(--libido-muted)]" role="status">
           <MapPin size={11} className="inline mr-1 text-[var(--libido-accent)]" />
           {minhaLocalizacao.rotulo}
-          {!minhaLocalizacao.fresco ? ' Distâncias ocultas até confirmar o GPS.' : ''}
+          {!minhaLocalizacao.fresco ? ` Distâncias ocultas até confirmar o GPS. ${minhaLocalizacao.diagnostico}` : ''}
         </p>
-        <button
-          type="button"
-          onClick={minhaLocalizacao.forcarGps}
-          disabled={minhaLocalizacao.forcando}
-          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[var(--libido-accent)]/15 border border-[var(--libido-accent)]/40 text-[var(--libido-accent)] text-[10px] font-black uppercase tracking-wider disabled:opacity-50"
-        >
-          <Crosshair size={11} /> {minhaLocalizacao.forcando ? 'Buscando…' : 'Atualizar GPS'}
-        </button>
       </div>
 
       {modo === 'mapa' ? (

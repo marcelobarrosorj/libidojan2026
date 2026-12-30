@@ -7,7 +7,7 @@ import 'leaflet/dist/leaflet.css';
 import { X, Globe, Crosshair, MapPin } from 'lucide-react';
 import { User } from '../types';
 import { ProtectedImage } from './ProtectedImage';
-import { EstadoLocalizacao, estadoLocalizacaoSalvo, podeCalcularDistancia, rotuloEstadoLocalizacao } from '../services/estadoLocalizacao';
+import { EstadoLocalizacao, estadoLocalizacaoSalvo, estadoSeguroRadar, podeCalcularDistancia, rotuloEstadoLocalizacao } from '../services/estadoLocalizacao';
 import type { MinhaLocalizacao } from '../hooks/useMinhaLocalizacao';
 
 interface RadarMapProps {
@@ -53,21 +53,25 @@ export function RadarMap({ users, currentUser, navigate, minhaLocalizacao }: Rad
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const jaCentrouRef = useRef(false);
+  const jaCentrouFrescoRef = useRef(false);
   const [tick, setTick] = useState(0);
   const [selecionado, setSelecionado] = useState<{ user: User; dist: number | null } | null>(null);
   // Sem watch proprio: leitura de qualquer precisao aqui era o bug.
   // Estado vem do Radar (GPS estrito); sem prop, so salvo provisorio.
-  const estado: EstadoLocalizacao | null =
-    minhaLocalizacao?.estado ?? estadoLocalizacaoSalvo(currentUser);
+  const estado: EstadoLocalizacao | null = estadoSeguroRadar(
+    minhaLocalizacao?.estado ?? estadoLocalizacaoSalvo(currentUser)
+  );
   const fresco = podeCalcularDistancia(estado);
   const meuPonto =
     estado && estado.lat !== null && estado.lon !== null
       ? { lat: estado.lat, lon: estado.lon }
       : null;
   const meuPontoRef = useRef(meuPonto);
+  const frescoRef = useRef(fresco);
   useEffect(() => {
     meuPontoRef.current = meuPonto;
-  }, [meuPonto?.lat, meuPonto?.lon]);
+    frescoRef.current = fresco;
+  }, [meuPonto?.lat, meuPonto?.lon, fresco]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -79,8 +83,8 @@ export function RadarMap({ users, currentUser, navigate, minhaLocalizacao }: Rad
       if (el.clientWidth === 0 || el.clientHeight === 0) return;
       try {
         map = L.map(el, {
-          center: meuPontoRef.current ? [meuPontoRef.current.lat, meuPontoRef.current.lon] : [-15.79, -47.88],
-          zoom: meuPontoRef.current ? 11 : 4,
+          center: frescoRef.current && meuPontoRef.current ? [meuPontoRef.current.lat, meuPontoRef.current.lon] : [-15.79, -47.88],
+          zoom: frescoRef.current && meuPontoRef.current ? 11 : 4,
           zoomControl: false
         });
         L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
@@ -133,7 +137,7 @@ export function RadarMap({ users, currentUser, navigate, minhaLocalizacao }: Rad
     const map = mapRef.current;
     if (!map) return;
     const pontos: [number, number][] = coordsPinos.map((p) => [p.lat, p.lon]);
-    if (meuPonto) pontos.push([meuPonto.lat, meuPonto.lon]);
+    if (fresco && meuPonto) pontos.push([meuPonto.lat, meuPonto.lon]);
     if (pontos.length === 0) return;
     if (pontos.length === 1) {
       map.setView(pontos[0], 12);
@@ -144,10 +148,9 @@ export function RadarMap({ users, currentUser, navigate, minhaLocalizacao }: Rad
   };
 
   const centralizarEmMim = () => {
-    // Botao forca leitura GPS nova (estrita) e centra no ponto exibido.
-    minhaLocalizacao?.forcarGps();
+    // Apenas centra o mapa; aquisicao GPS e automatica no gpsGlobal.
     const map = mapRef.current;
-    if (!map || !meuPonto) return;
+    if (!map || !fresco || !meuPonto) return;
     map.setView([meuPonto.lat, meuPonto.lon], 13);
     setTick((t) => t + 1);
   };
@@ -156,13 +159,22 @@ export function RadarMap({ users, currentUser, navigate, minhaLocalizacao }: Rad
     if (mapRef.current && !jaCentrouRef.current && (coordsPinos.length > 0 || meuPonto)) {
       if (coordsPinos.length > 0) {
         enquadrarTodos();
-      } else if (meuPonto) {
+      } else if (fresco && meuPonto) {
         mapRef.current.setView([meuPonto.lat, meuPonto.lon], 13);
       }
       jaCentrouRef.current = true;
       setTick((t) => t + 1);
     }
-  }, [meuPonto, coordsPinos.length]);
+  }, [meuPonto, coordsPinos.length, fresco]);
+
+  useEffect(() => {
+    // Viagem: quando GPS fresco confirma cidade nova, mapa recentra nela
+    // automaticamente, mesmo se ja tinha enquadrado pinos/salvo antes.
+    if (!fresco || !meuPonto || !mapRef.current || jaCentrouFrescoRef.current) return;
+    jaCentrouFrescoRef.current = true;
+    mapRef.current.setView([meuPonto.lat, meuPonto.lon], 12);
+    setTick((t) => t + 1);
+  }, [fresco, meuPonto?.lat, meuPonto?.lon]);
 
   const pins = useMemo(() => {
     const map = mapRef.current;
@@ -194,16 +206,17 @@ export function RadarMap({ users, currentUser, navigate, minhaLocalizacao }: Rad
           type="button"
           onClick={centralizarEmMim}
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--libido-bg)]/90 border border-[var(--libido-border)] text-[10px] font-black uppercase tracking-wider text-[var(--libido-text)] hover:border-[var(--libido-accent)] shadow-lg disabled:opacity-60"
+          disabled={!fresco}
         >
           <Crosshair size={12} className="text-[var(--libido-accent)]" />
-          {minhaLocalizacao?.forcando ? 'Buscando GPS…' : fresco ? 'Minha posição' : 'Atualizar GPS'}
+          {fresco ? 'Minha posição' : 'Buscando GPS…'}
         </button>
       </div>
 
       <div className="absolute left-3 top-3 z-30 max-w-[62%] rounded-xl bg-[var(--libido-bg)]/90 border border-[var(--libido-border)] px-2.5 py-1.5 shadow-lg">
         <p className="text-[9px] font-bold text-[var(--libido-muted)]" role="status">
           {minhaLocalizacao?.rotulo ?? rotuloEstadoLocalizacao(estado)}
-          {!fresco ? ' Distâncias ocultas até confirmar o GPS.' : ''}
+          {!fresco ? ` Distâncias ocultas até confirmar o GPS. ${minhaLocalizacao?.diagnostico || ''}` : ''}
         </p>
       </div>
 
@@ -216,7 +229,7 @@ export function RadarMap({ users, currentUser, navigate, minhaLocalizacao }: Rad
             className="absolute z-30 flex flex-col items-center -translate-x-1/2 -translate-y-1/2 pointer-events-none"
             style={{ left: p.x, top: p.y }}
           >
-            <div className="relative w-11 h-11 rounded-full border-2 border-green-400 shadow-[0_0_20px_rgba(34,197,94,0.45)]">
+            <div className={`relative w-11 h-11 rounded-full border-2 ${fresco ? 'border-green-400 shadow-[0_0_20px_rgba(34,197,94,0.45)]' : 'border-neutral-500 opacity-60 grayscale'}`}>
               <div className="w-full h-full rounded-full overflow-hidden">
                 <ProtectedImage
                   currentUser={currentUser}

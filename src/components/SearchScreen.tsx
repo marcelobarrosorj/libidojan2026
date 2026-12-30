@@ -122,14 +122,6 @@ export function SearchScreen(props: any) {
     setTermo('');
   };
 
-  const atualizarMinhaLocalizacaoAgora = () => {
-    setStatusLocalizacao('atualizando');
-    window.dispatchEvent(new Event('libido:atualizar-localizacao'));
-    // Recarrega tambem apos a janela de GPS/geocode; sucesso recarrega antes
-    // pelo evento de status.
-    window.setTimeout(() => { void carregarPerfis(); }, 20000);
-  };
-
   const alternarQuemEstaOnline = () => {
     const proximo = !apenasOnline;
     setApenasOnline(proximo);
@@ -266,13 +258,6 @@ export function SearchScreen(props: any) {
             {diagLocalizacao?.cidadeGravada ? ` · gravado: ${diagLocalizacao.bairroGravado ? `${diagLocalizacao.bairroGravado}, ` : ''}${diagLocalizacao.cidadeGravada}` : ''}
             {erroCarregarPerfis ? ` · lista: ${erroCarregarPerfis}` : ''}
           </p>
-          <button
-            type="button"
-            onClick={atualizarMinhaLocalizacaoAgora}
-            className="w-full px-3.5 py-2 rounded-xl border border-[var(--libido-accent,#d86b3f)]/60 text-[10px] font-black uppercase tracking-wider text-[var(--libido-accent,#d86b3f)] bg-black/30 active:scale-[0.99]"
-          >
-            Atualizar minha localização agora
-          </button>
         </div>
 
         {/* AREA ROLAVEL DE FILTROS E RESULTADOS */}
