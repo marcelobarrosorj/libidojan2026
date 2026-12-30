@@ -90,25 +90,34 @@ describe('caminhos fechados no codigo', () => {
 
   it('RadarMap sem watch proprio/qualquer precisao e distancia so fresco', () => {
     const mapa = readFileSync('src/components/RadarMap.tsx', 'utf8');
-    expect(mapa).not.toContain('watchPosition');
+    expect(mapa).not.toContain('navigator.geolocation.watchPosition');
     expect(mapa).not.toContain('accuracy <=');
     expect(mapa).toContain('fresco && meuPonto ? distanciaMetros');
     expect(mapa).toContain('posição salva');
-    expect(mapa).toContain('forcarGps');
+    expect(mapa).not.toContain('Atualizar GPS');
+    expect(mapa).not.toContain('forcarGps');
   });
 
-  it('Radar tem rotulo provisorio, botao forca GPS e distancia so fresco', () => {
+  it('Radar sem botao, automatico, rotulo provisorio e distancia so fresco', () => {
     const radar = readFileSync('src/components/Radar.tsx', 'utf8');
     expect(radar).toContain('useMinhaLocalizacao');
-    expect(radar).toContain('Atualizar GPS');
+    expect(radar).not.toContain('Atualizar GPS');
+    expect(radar).toContain('diagnostico');
+    const hook = readFileSync('src/hooks/useMinhaLocalizacao.ts', 'utf8');
+    expect(hook).not.toContain('navigator.geolocation.watchPosition');
+    expect(hook).not.toContain('navigator.geolocation.getCurrentPosition');
+    expect(hook).toContain('visibilitychange');
+    expect(hook).toContain('pageshow');
+    expect(hook).toContain('online');
     expect(radar).toContain('Distâncias ocultas até confirmar o GPS');
     expect(radar).toContain('podeCalcularDistancia(minhaLocalizacao.estado)');
-    expect(radar).not.toContain('watchPosition');
+    expect(radar).not.toContain('navigator.geolocation.watchPosition');
   });
 
   it('servico radar nao calcula faixa a partir de ponto salvo', () => {
     const servico = readFileSync('src/services/radarMapa.ts', 'utf8');
-    expect(servico).toContain('podeCalcularDistancia(minhaLocalizacao)');
+    expect(servico).toContain('estadoSeguroRadar(minhaLocalizacao)');
+    expect(servico).toContain('podeCalcularDistancia(estadoSeguro)');
     expect(servico).not.toContain("select('lat, lon')");
     expect(servico).not.toContain('r.faixa ||');
   });

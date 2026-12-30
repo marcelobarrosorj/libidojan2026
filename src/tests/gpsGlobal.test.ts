@@ -100,7 +100,11 @@ describe('nenhum caminho silencioso perpetua cidade antiga', () => {
     expect(precisaoAceitavel(501)).toBe(false);
     const gps = readFileSync('src/services/gpsGlobal.ts', 'utf8');
     expect(gps).toContain("tentarIp('precisao-insuficiente')");
-    expect(gps).toContain("agendarRecuperacao('precisao-insuficiente')");
+    expect(gps).toContain("agendarRecuperacao('precisao-insuficiente'");
+    expect(gps).toContain('RETRY_GPS_MS');
+    expect(gps.indexOf("window.dispatchEvent(new CustomEvent('libido:gps'", gps.indexOf('const aceitarPosicao'))).toBeLessThan(gps.indexOf('void gravarPosicao', gps.indexOf('const aceitarPosicao')));
+    expect(gps).toContain("addEventListener('online'");
+    expect(gps).toContain("permissions?.query");
     expect(gps).not.toContain('candidatoGrosso');
     expect(gps).not.toContain('atualizada-ip');
   });
@@ -131,9 +135,9 @@ describe('nenhum caminho silencioso perpetua cidade antiga', () => {
     expect(sql).toContain('to authenticated');
   });
 
-  it('busca tem botao explicito e rotula cidade propria sem confirmacao', () => {
+  it('busca sem botao manual e rotula cidade propria sem confirmacao', () => {
     const busca = readFileSync('src/components/SearchScreen.tsx', 'utf8');
-    expect(busca).toContain('Atualizar minha localização agora');
+    expect(busca).not.toContain('Atualizar minha localização agora');
     expect(busca).toContain("new Event('libido:atualizar-localizacao')");
     expect(busca).toContain('(antiga, sem confirmação)');
     expect(busca).toContain('precisao-insuficiente');
