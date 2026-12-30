@@ -43,7 +43,7 @@ export function Onboarding({ userId, onComplete }: OnboardingProps) {
   const [stateUf, setStateUf] = useState<string>(() => { try { return (JSON.parse(localStorage.getItem('libido_rascunho_' + userId) || '{}'))['stateUf'] || ''; } catch { return ''; } });
   const [geoCoords, setGeoCoords] = useState<{ lat?: number; lon?: number }>({});
   const [detectandoLocal, setDetectandoLocal] = useState(false);
-  const detectarLocal = async () => { setDetectandoLocal(true); try { const end = await detectarLocalizacaoAtual(); if (end) { if (end.city) setCity(end.city); if (end.neighborhood) setNeighborhood(end.neighborhood); if (end.state) setStateUf(end.state); if (typeof end.lat === 'number' && typeof end.lon === 'number') setGeoCoords({ lat: end.lat, lon: end.lon }); } } finally { setDetectandoLocal(false); } };
+  const detectarLocal = async () => { setDetectandoLocal(true); try { const end = await detectarLocalizacaoAtual(); if (end && end.origem === 'gps') { if (end.city) setCity(end.city); if (end.neighborhood) setNeighborhood(end.neighborhood); if (end.state) setStateUf(end.state); if (typeof end.lat === 'number' && typeof end.lon === 'number') setGeoCoords({ lat: end.lat, lon: end.lon }); } } finally { setDetectandoLocal(false); } };
   useEffect(() => { if (!city && !neighborhood) void detectarLocal(); }, []);
   const [photoUrl, setPhotoUrl] = useState('');
   const [photoFile, setPhotoFile] = useState<File | null>(null);

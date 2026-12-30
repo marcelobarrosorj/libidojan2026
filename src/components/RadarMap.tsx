@@ -7,13 +7,15 @@ import 'leaflet/dist/leaflet.css';
 import { X, Globe, Crosshair, MapPin } from 'lucide-react';
 import { User } from '../types';
 import { ProtectedImage } from './ProtectedImage';
-import { supabase } from '../services/supabase';
+import { EstadoLocalizacao, estadoLocalizacaoSalvo, podeCalcularDistancia, rotuloEstadoLocalizacao } from '../services/estadoLocalizacao';
+import type { MinhaLocalizacao } from '../hooks/useMinhaLocalizacao';
 
 interface RadarMapProps {
   users: User[];
   currentUser?: User | null;
   userId?: string;
   navigate?: (tab: string, params?: any) => void;
+  minhaLocalizacao?: MinhaLocalizacao;
 }
 
 function distanciaMetros(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -47,76 +49,25 @@ function jitterPorId(id: string): { dLat: number; dLon: number } {
   };
 }
 
-function pontoSalvo(u: any): { lat: number; lon: number } | null {
-  const lat = u?.lat != null ? Number(u.lat) : NaN;
-  const lon = u?.lon != null ? Number(u.lon) : NaN;
-  return Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0) ? { lat, lon } : null;
-}
-
-export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps) {
+export function RadarMap({ users, currentUser, navigate, minhaLocalizacao }: RadarMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const jaCentrouRef = useRef(false);
-  const meuPontoRef = useRef<{ lat: number; lon: number } | null>(pontoSalvo(currentUser));
-  const pontoFrescoRef = useRef(false);
   const [tick, setTick] = useState(0);
-  const [meuPonto, setMeuPonto] = useState<{ lat: number; lon: number } | null>(() => pontoSalvo(currentUser));
   const [selecionado, setSelecionado] = useState<{ user: User; dist: number | null } | null>(null);
-
+  // Sem watch proprio: leitura de qualquer precisao aqui era o bug.
+  // Estado vem do Radar (GPS estrito); sem prop, so salvo provisorio.
+  const estado: EstadoLocalizacao | null =
+    minhaLocalizacao?.estado ?? estadoLocalizacaoSalvo(currentUser);
+  const fresco = podeCalcularDistancia(estado);
+  const meuPonto =
+    estado && estado.lat !== null && estado.lon !== null
+      ? { lat: estado.lat, lon: estado.lon }
+      : null;
+  const meuPontoRef = useRef(meuPonto);
   useEffect(() => {
     meuPontoRef.current = meuPonto;
-  }, [meuPonto]);
-
-  useEffect(() => {
-    let ativo = true;
-    const usarBanco = () => {
-      if (pontoFrescoRef.current) return;
-      const salvo = pontoSalvo(currentUser);
-      if (salvo) {
-        setMeuPonto(salvo);
-        return;
-      }
-      if (userId) {
-        supabaseQuery(userId).then((data: any) => {
-          if (!ativo || pontoFrescoRef.current) return;
-          const ponto = pontoSalvo(data);
-          if (ponto) setMeuPonto(ponto);
-        }).catch(() => {});
-      }
-    };
-    // Provisorio imediato: nao esperar GPS fresco para mostrar ponto/botao.
-    usarBanco();
-    const aoGps = (e: Event) => {
-      const d = (e as CustomEvent).detail;
-      const ponto = pontoSalvo(d);
-      if (ativo && ponto) {
-        pontoFrescoRef.current = true;
-        setMeuPonto(ponto);
-      }
-    };
-    window.addEventListener('libido:gps', aoGps);
-    window.dispatchEvent(new Event('libido:atualizar-localizacao'));
-    let watchIdGPS: number | null = null;
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      watchIdGPS = navigator.geolocation.watchPosition(
-        (pos) => {
-          if (ativo && (pos.coords.accuracy <= 500 || !meuPontoRef.current)) {
-            pontoFrescoRef.current = true;
-            setMeuPonto({ lat: pos.coords.latitude, lon: pos.coords.longitude });
-          }
-        },
-        () => usarBanco(),
-        { timeout: 20000, enableHighAccuracy: true, maximumAge: 0 }
-      );
-    }
-    return () => {
-      ativo = false;
-      window.removeEventListener('libido:gps', aoGps);
-      if (watchIdGPS !== null && typeof navigator !== 'undefined' && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdGPS);
-      }
-    };
-  }, [currentUser, userId]);
+  }, [meuPonto?.lat, meuPonto?.lon]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -193,6 +144,8 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
   };
 
   const centralizarEmMim = () => {
+    // Botao forca leitura GPS nova (estrita) e centra no ponto exibido.
+    minhaLocalizacao?.forcarGps();
     const map = mapRef.current;
     if (!map || !meuPonto) return;
     map.setView([meuPonto.lat, meuPonto.lon], 13);
@@ -217,11 +170,11 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
     return coordsPinos
       .map(({ u, lat, lon }) => {
         const ponto = map.latLngToContainerPoint([lat, lon]);
-        const dist = meuPonto ? distanciaMetros(meuPonto.lat, meuPonto.lon, lat, lon) : null;
+        const dist = fresco && meuPonto ? distanciaMetros(meuPonto.lat, meuPonto.lon, lat, lon) : null;
         return { user: u, x: ponto.x, y: ponto.y, dist };
       })
       .sort((a, b) => (a.dist ?? 999999999) - (b.dist ?? 999999999));
-  }, [coordsPinos, meuPonto, tick]);
+  }, [coordsPinos, meuPonto, fresco, tick]);
 
   return (
     <div className="flex-1 relative min-h-[300px] rounded-2xl overflow-hidden border border-[var(--libido-border)] bg-[var(--libido-surface)]">
@@ -240,12 +193,18 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
         <button
           type="button"
           onClick={centralizarEmMim}
-          disabled={!meuPonto}
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--libido-bg)]/90 border border-[var(--libido-border)] text-[10px] font-black uppercase tracking-wider text-[var(--libido-text)] hover:border-[var(--libido-accent)] shadow-lg disabled:opacity-60"
         >
           <Crosshair size={12} className="text-[var(--libido-accent)]" />
-          {meuPonto ? 'Minha posição' : 'Buscando posição…'}
+          {minhaLocalizacao?.forcando ? 'Buscando GPS…' : fresco ? 'Minha posição' : 'Atualizar GPS'}
         </button>
+      </div>
+
+      <div className="absolute left-3 top-3 z-30 max-w-[62%] rounded-xl bg-[var(--libido-bg)]/90 border border-[var(--libido-border)] px-2.5 py-1.5 shadow-lg">
+        <p className="text-[9px] font-bold text-[var(--libido-muted)]" role="status">
+          {minhaLocalizacao?.rotulo ?? rotuloEstadoLocalizacao(estado)}
+          {!fresco ? ' Distâncias ocultas até confirmar o GPS.' : ''}
+        </p>
       </div>
 
       {(() => {
@@ -283,8 +242,8 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
                 }}
               />
             </div>
-            <span className="mt-0.5 px-1.5 py-0.5 rounded-full bg-gradient-to-r from-[var(--libido-accent)] to-[var(--libido-accent-hover)] text-[7px] font-black uppercase tracking-wider text-[var(--libido-text)]">
-              Você
+            <span className="mt-0.5 px-1.5 py-0.5 rounded-full bg-gradient-to-r from-[var(--libido-accent)] to-[var(--libido-accent-hover)] text-[7px] font-black uppercase tracking-wider text-[var(--libido-text)] whitespace-nowrap">
+              {fresco ? 'Você' : 'Você (posição salva)'}
             </span>
           </div>
         );
@@ -386,11 +345,3 @@ export function RadarMap({ users, currentUser, userId, navigate }: RadarMapProps
   );
 }
 
-async function supabaseQuery(userId: string): Promise<any> {
-  const { data } = await supabase
-    .from('user_profiles')
-    .select('lat, lon')
-    .eq('user_id', userId)
-    .maybeSingle();
-  return data;
-}

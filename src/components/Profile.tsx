@@ -462,7 +462,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
               setDetectandoLocal(true);
               try {
                 const end = await detectarLocalizacaoAtual();
-                if (end && userId) {
+                if (end && end.origem === 'gps' && userId) {
                   setEditCity(end.city || '');
                   setEditNeighborhood(end.neighborhood || '');
                   setEditState(end.state || '');
@@ -871,7 +871,7 @@ export function Profile({ userId, isPremium, onShowPremiumModal, onLogout, navig
                       setDetectandoLocal(true);
                       try {
                         const end = await detectarLocalizacaoAtual();
-                        if (end) {
+                        if (end && end.origem === 'gps') {
                           if (end.city) setEditCity(end.city);
                           if (end.neighborhood) setEditNeighborhood(end.neighborhood);
                           if (end.state) setEditState(end.state);

@@ -63,7 +63,7 @@ export function SearchScreen(props: any) {
       const d: any = (e as CustomEvent).detail || {};
       if (d.status) setStatusLocalizacao(String(d.status));
       setDiagLocalizacao(d);
-      if (d.status === 'atualizada' || d.status === 'atualizada-ip') {
+      if (d.status === 'atualizada') {
         setLocalizacaoEm(Number(d.at) || Date.now());
         void carregarPerfis();
       }
@@ -250,7 +250,9 @@ export function SearchScreen(props: any) {
                       ? 'O aparelho entregou uma localização antiga e ela foi descartada — buscando uma leitura atual.'
                       : statusLocalizacao === 'erro-gravacao'
                         ? 'Não foi possível confirmar sua localização agora — tentando novamente; a cidade do seu perfil pode estar antiga.'
-                        : statusLocalizacao === 'atualizando'
+                        : statusLocalizacao === 'ip-provisorio'
+                          ? 'Cidade aproximada por IP (provisória, sem GPS) — ela não substitui sua posição salva nem confirma onde você está.'
+                          : statusLocalizacao === 'atualizando'
                           ? 'Atualizando sua localização…'
                           : localizacaoEm
                             ? `Sua localização foi atualizada às ${new Date(localizacaoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`
